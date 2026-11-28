@@ -31,7 +31,7 @@ administrador.
 
 ## Configuração
 
-Um único arquivo JSON: `%APPDATA%\LancadorDeProjetos\config.json`. Para levar a outro PC, copie o arquivo. Se
+Um único arquivo JSON: `%APPDATA%\LancadorDeProjetos\config.json`. Para levar a outro PC, use Exportar/Importar nas configurações (ou copie o arquivo). Se
 existir um `config.json` ao lado do executável, ele é usado no lugar (modo portátil). Se o arquivo estiver
 corrompido, o app guarda uma cópia e recomeça sem travar.
 

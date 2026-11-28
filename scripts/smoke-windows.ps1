@@ -18,7 +18,14 @@ function Shot($name) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save((Join-Path $out "$name.png"))
-  $g.Dispose(); $bmp.Dispose()
+  # Cópia reduzida em base64 no log, para revisar sem baixar artefatos.
+  $small = New-Object System.Drawing.Bitmap $bmp, ([int]($b.Width * 0.6)), ([int]($b.Height * 0.6))
+  $ms = New-Object System.IO.MemoryStream
+  $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  "IMG-BEGIN $name"
+  [Convert]::ToBase64String($ms.ToArray())
+  "IMG-END"
+  $small.Dispose(); $ms.Dispose(); $g.Dispose(); $bmp.Dispose()
 }
 function Down($vk) { [K]::keybd_event($vk, 0, 0, [UIntPtr]::Zero) }
 function Up($vk) { [K]::keybd_event($vk, 0, 2, [UIntPtr]::Zero) }
@@ -96,7 +103,9 @@ $marker2 = Join-Path $segundo 'marker.txt'
 $t = [Diagnostics.Stopwatch]::StartNew()
 while (-not (Test-Path $marker2) -and $t.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
 $porta = $false
-try { $porta = (Invoke-WebRequest -UseBasicParsing http://localhost:4567 -TimeoutSec 5).Content -eq 'ok' } catch {}
+for ($i = 0; $i -lt 10 -and -not $porta; $i++) {
+  try { $porta = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4567 -TimeoutSec 5).StatusCode -eq 200 } catch { Start-Sleep -Milliseconds 500 }
+}
 "Servidor do perfil respondendo na 4567: $porta"
 # Traz a janela principal para ver "rodando :4567" e o rodapé
 $sh = New-Object -ComObject WScript.Shell
