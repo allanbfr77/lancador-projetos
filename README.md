@@ -8,7 +8,7 @@ Feito com Tauri 2 (Rust) + Svelte. Usa o WebView2 do Windows: executável pequen
 ## Instalar
 
 Baixe o instalador `Lançador de projetos_x.y.z_x64-setup.exe` gerado pelo GitHub Actions
-(aba Actions → "Lançador de projetos (Windows)" → artefato `instalador-windows`) e execute. Não precisa de
+(aba Actions → "Windows" → artefato `instalador-windows`) e execute. Não precisa de
 administrador.
 
 ## Usar

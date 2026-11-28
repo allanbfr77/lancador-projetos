@@ -1,0 +1,60 @@
+name: Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: lancador-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dependências
+        run: npm ci
+
+      - name: Verificar interface
+        run: npm run check
+
+      - name: Testes (inclui abrir PowerShell e CMD de verdade)
+        run: cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
+
+      - name: Gerar instalador
+        run: npx tauri build
+
+      - name: Teste do app instalado (atalho global, busca e terminal)
+        shell: pwsh
+        run: ./scripts/smoke-windows.ps1
+
+      - name: Capturas de tela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: smoke-out/
+          if-no-files-found: ignore
+
+      - name: Instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/lancador-projetos.exe
