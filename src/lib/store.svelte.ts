@@ -1,4 +1,4 @@
-import { invoke, listen, type Config, type GitInfo, type Project, type ProjectMeta, type Snapshot } from './api';
+import { invoke, listen, type Config, type GitInfo, type Project, type ProjectMeta, type Running, type Snapshot } from './api';
 
 export const app = $state({
   loaded: false,
@@ -8,6 +8,7 @@ export const app = $state({
   warning: null as string | null,
   platform: 'windows' as 'windows' | 'other',
   git: {} as Record<string, GitInfo>,
+  running: {} as Record<string, Running>,
 });
 
 export const toast = $state({ text: '', kind: 'info' as 'info' | 'error', id: 0 });
@@ -34,7 +35,7 @@ export async function refresh() {
 let started = false;
 let gitEnabled = false;
 let lastPaths = '';
-export async function start(opts: { git?: boolean } = {}) {
+export async function start(opts: { git?: boolean; running?: boolean } = {}) {
   if (started) return;
   started = true;
   gitEnabled = !!opts.git;
@@ -45,6 +46,11 @@ export async function start(opts: { git?: boolean } = {}) {
     if (gitEnabled && paths !== lastPaths) loadGit();
   });
   await refresh();
+  if (opts.running) {
+    loadRunning();
+    window.addEventListener('focus', () => loadRunning());
+    setInterval(() => document.visibilityState === 'visible' && loadRunning(), 3000);
+  }
   if (opts.git) {
     loadGit();
     // Atualiza branch e alterações quando a janela volta ao foco e a cada 20 s.
@@ -70,6 +76,40 @@ export async function loadGit() {
   } finally {
     gitBusy = false;
   }
+}
+
+let runBusy = false;
+export async function loadRunning() {
+  if (runBusy) return;
+  runBusy = true;
+  try {
+    const list = await invoke<Running[]>('running_status');
+    const next: Record<string, Running> = {};
+    for (const r of list) next[keyOf(r.path)] = r;
+    app.running = next;
+  } catch {
+    /* sem leitura de processos: só não mostra */
+  } finally {
+    runBusy = false;
+  }
+}
+
+export function runningOf(path: string): Running | undefined {
+  const r = app.running[keyOf(path)];
+  return r && (r.processes.length || r.ports.length) ? r : undefined;
+}
+
+export function localUrl(path: string): string | undefined {
+  const m = metaOf(path).url;
+  if (m) return m;
+  const r = runningOf(path);
+  return r?.ports.length ? `http://localhost:${r.ports[0]}` : undefined;
+}
+
+/** Depois de abrir ou parar algo, confere de novo em instantes. */
+export function recheckRunning() {
+  setTimeout(loadRunning, 1500);
+  setTimeout(loadRunning, 5000);
 }
 
 export function gitOf(path: string): GitInfo | undefined {
@@ -111,6 +151,7 @@ export function launch(p: Project, command?: string, name?: string) {
     notify(`A pasta de ${p.name} não foi encontrada.`, 'error');
     return;
   }
+  recheckRunning();
   return call('launch', { path: p.path, command: command ?? null, name: name ?? null });
 }
 

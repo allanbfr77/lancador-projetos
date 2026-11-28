@@ -33,11 +33,22 @@ New-Item -ItemType Directory -Force $alvo, (Join-Path $fx 'outro\src') | Out-Nul
   ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $alvo 'package.json')
 "[package]`nname = `"outro`"`nversion = `"0.1.0`"" | Set-Content (Join-Path $fx 'outro\Cargo.toml')
 'fn main() {}' | Set-Content (Join-Path $fx 'outro\src\main.rs')
+$segundo = Join-Path $fx 'segundo'
+New-Item -ItemType Directory -Force $segundo | Out-Null
+@{ name = 'segundo'; scripts = [ordered]@{ dev = "node -e `"require('fs').writeFileSync('marker.txt', process.cwd()); require('http').createServer((q, r) => r.end('ok')).listen(4567)`"" } } |
+  ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $segundo 'package.json')
 
 # Configuração: raiz = projetos de exemplo, terminal = PowerShell (o runner não tem Windows Terminal)
 $cfgDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'LancadorDeProjetos'
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
-@{ roots = @($fx); settings = @{ terminal = 'powershell' } } | ConvertTo-Json -Depth 5 |
+@{
+  roots    = @($fx)
+  settings = @{ terminal = 'powershell' }
+  profiles = @(@{ id = 't1'; name = 'Perfil Teste'; items = @(
+        @{ project = $segundo; command = 'npm run dev' },
+        @{ project = (Join-Path $fx 'outro'); command = '' }
+      ) })
+} | ConvertTo-Json -Depth 6 |
   Set-Content -Encoding utf8 (Join-Path $cfgDir 'config.json')
 
 $exe = Join-Path $root 'src-tauri\target\release\lancador-projetos.exe'
@@ -69,11 +80,34 @@ Shot '4-terminal-aberto'
 $cfg = Get-Content (Join-Path $cfgDir 'config.json') -Raw | ConvertFrom-Json
 "Recentes: " + ($cfg.recents | ForEach-Object { "$($_.path) -> $($_.command)" }) -join '; '
 
+# Perfil pela busca rápida: abre os dois terminais; o "segundo" sobe um servidor na porta 4567
+Down 0x11; Down 0x12; Press 0x20; Up 0x12; Up 0x11
+Start-Sleep -Milliseconds 1200
+TypeText 'perfil'
+Start-Sleep -Milliseconds 400
+Shot '5-busca-perfil'
+Press 0x0D
+$marker2 = Join-Path $segundo 'marker.txt'
+$t = [Diagnostics.Stopwatch]::StartNew()
+while (-not (Test-Path $marker2) -and $t.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
+$porta = $false
+try { $porta = (Invoke-WebRequest -UseBasicParsing http://localhost:4567 -TimeoutSec 5).Content -eq 'ok' } catch {}
+"Servidor do perfil respondendo na 4567: $porta"
+# Traz a janela principal para ver "rodando :4567" e o rodapé
+$sh = New-Object -ComObject WScript.Shell
+[void]$sh.AppActivate($app.Id)
+Start-Sleep -Seconds 5
+Shot '6-rodando-com-porta'
+
 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Path $marker)) { throw 'O terminal não rodou "npm run dev" (marker.txt não apareceu).' }
 $cwd = Get-Content $marker -Raw
 "marker.txt: $cwd"
 if ($cwd -ne $alvo) { throw "Comando rodou na pasta errada: $cwd" }
 if ($cfg.recents[0].command -ne 'npm run dev') { throw 'Recentes não registrou o comando.' }
-'OK: atalho global, busca rápida, scripts do package.json e terminal na pasta funcionando.'
+if (-not (Test-Path $marker2)) { throw 'O perfil não abriu o terminal do projeto "segundo".' }
+if ((Get-Content $marker2 -Raw) -ne $segundo) { throw 'O perfil rodou na pasta errada.' }
+if (-not $porta) { throw 'O servidor aberto pelo perfil não respondeu na porta 4567.' }
+'OK: atalho global, busca rápida, scripts do package.json, terminal na pasta e perfis funcionando.'

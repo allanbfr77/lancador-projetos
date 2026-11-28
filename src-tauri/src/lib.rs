@@ -2,8 +2,9 @@ mod config;
 mod git;
 mod launch;
 mod projects;
+mod running;
 
-use config::{Config, ProjectMeta, Settings};
+use config::{Config, Profile, ProjectMeta, Settings};
 use projects::Project;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub struct AppState {
     projects: Mutex<Vec<Project>>,
     warning: Mutex<Option<String>>,
     quick_shown: Mutex<std::time::Instant>,
+    probe: Mutex<running::Probe>,
 }
 
 #[derive(Serialize)]
@@ -318,6 +320,133 @@ fn clear_recents(app: AppHandle, state: State<AppState>) -> Res<()> {
     })
 }
 
+fn running_inner(state: &AppState) -> (Vec<running::Proc>, Vec<running::Running>) {
+    let paths: Vec<String> = lock(&state.projects).iter().filter(|p| p.exists).map(|p| p.path.clone()).collect();
+    let (procs, ports) = lock(&state.probe).snapshot();
+    let list = running::compute(&procs, &ports, &paths, std::process::id());
+    (procs, list)
+}
+
+/// Projetos com processos rodando, terminais abertos e portas em escuta.
+#[tauri::command]
+async fn running_status(app: AppHandle) -> Res<Vec<running::Running>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let list = running_inner(&app.state::<AppState>()).1;
+        update_tray(&app, list.iter().filter(|r| r.is_running()).count());
+        list
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn stop_where(app: &AppHandle, filter: impl Fn(&str) -> bool) -> usize {
+    let state = app.state::<AppState>();
+    let (procs, list) = running_inner(&state);
+    let mut stopped = 0;
+    for r in list.iter().filter(|r| r.is_running() && filter(&r.path)) {
+        for pid in running::stop_roots(&procs, r) {
+            running::kill_tree(pid, &procs);
+        }
+        stopped += 1;
+    }
+    stopped
+}
+
+#[tauri::command]
+async fn stop_project(app: AppHandle, path: String) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = stop_where(&app, |p| config::same_path(p, &path));
+        if n == 0 { "Nada rodando neste projeto.".to_string() } else { "Parado.".to_string() }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn stop_all(app: AppHandle) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let n = stop_where(&app, |_| true);
+        match n {
+            0 => "Nada rodando.".to_string(),
+            1 => "1 projeto parado.".to_string(),
+            n => format!("{n} projetos parados."),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_profile(app: AppHandle, state: State<AppState>, profile: Profile) -> Res<String> {
+    let mut profile = profile;
+    if profile.name.trim().is_empty() {
+        return Err("Dê um nome ao perfil.".into());
+    }
+    profile.items.retain(|i| !i.project.trim().is_empty());
+    if profile.id.is_empty() {
+        profile.id = format!("p{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    }
+    let id = profile.id.clone();
+    mutate(&app, &state, |c| {
+        match c.profiles.iter_mut().find(|p| p.id == profile.id) {
+            Some(p) => *p = profile,
+            None => c.profiles.push(profile),
+        }
+        Ok(())
+    })?;
+    Ok(id)
+}
+
+#[tauri::command]
+fn delete_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<()> {
+    mutate(&app, &state, |c| {
+        c.profiles.retain(|p| p.id != id);
+        Ok(())
+    })
+}
+
+/// Abre todos os terminais do perfil (no Windows Terminal, como abas de uma janela nova).
+#[tauri::command]
+fn launch_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<Option<String>> {
+    let cfg = lock(&state.config).clone();
+    let profile = cfg.profiles.iter().find(|p| p.id == id).ok_or("Perfil não encontrado.")?;
+    let mut missing = vec![];
+    let mut tabs = vec![];
+    for item in &profile.items {
+        if !Path::new(&item.project).is_dir() {
+            missing.push(project_label(&state, &item.project));
+            continue;
+        }
+        let label = project_label(&state, &item.project);
+        let title = item.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| {
+            if item.command.trim().is_empty() { label.clone() } else { format!("{label} · {}", item.command) }
+        });
+        tabs.push(launch::Tab {
+            dir: PathBuf::from(&item.project),
+            command: Some(item.command.clone()).filter(|c| !c.trim().is_empty()),
+            title,
+        });
+    }
+    if tabs.is_empty() {
+        return Err(if missing.is_empty() { "O perfil está vazio.".into() } else { format!("Pastas não encontradas: {}", missing.join(", ")) });
+    }
+    let warn = launch::open_tabs(&tabs, &cfg.settings, true)?;
+    let _ = mutate(&app, &state, |c| {
+        for t in tabs.iter().rev() {
+            config::push_recent(c, &t.dir.display().to_string(), t.command.clone());
+        }
+        Ok(())
+    });
+    let mut msgs: Vec<String> = warn.into_iter().collect();
+    if !missing.is_empty() {
+        msgs.push(format!("Pulado (pasta não encontrada): {}", missing.join(", ")));
+    }
+    Ok(if msgs.is_empty() { None } else { Some(msgs.join("\n")) })
+}
+
+/// Fase 4 liga isso ao ícone da bandeja.
+fn update_tray(_app: &AppHandle, _running: usize) {}
+
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Res<()> {
     let old = lock(&state.config).settings.clone();
@@ -406,6 +535,7 @@ pub fn run() {
         projects: Mutex::new(vec![]),
         warning: Mutex::new(loaded.warning),
         quick_shown: Mutex::new(std::time::Instant::now()),
+        probe: Mutex::new(running::Probe::new()),
     };
 
     tauri::Builder::default()
@@ -472,6 +602,12 @@ pub fn run() {
             update_meta,
             set_groups,
             clear_recents,
+            running_status,
+            stop_project,
+            stop_all,
+            save_profile,
+            delete_profile,
+            launch_profile,
             show_main,
             hide_quick,
         ])

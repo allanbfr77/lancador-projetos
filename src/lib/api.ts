@@ -88,6 +88,13 @@ export interface GitInfo {
   webUrl: string | null;
 }
 
+export interface Running {
+  path: string;
+  processes: { pid: number; name: string }[];
+  shells: number;
+  ports: number[];
+}
+
 export interface Snapshot {
   config: Config;
   projects: Project[];

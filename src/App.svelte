@@ -3,8 +3,9 @@
   import Icon from './lib/Icon.svelte';
   import ProjectCard from './lib/ProjectCard.svelte';
   import Settings from './lib/Settings.svelte';
-  import { app, call, hotkeyLabel, keyOf, launch, metaOf, search, start, toast } from './lib/store.svelte';
-  import type { Project } from './lib/api';
+  import ProfileEditor from './lib/ProfileEditor.svelte';
+  import { app, call, hotkeyLabel, keyOf, launch, metaOf, recheckRunning, runningOf, search, start, toast } from './lib/store.svelte';
+  import { openUrl, type Profile, type Project } from './lib/api';
   import { pickFolder } from './lib/api';
 
   let query = $state('');
@@ -13,10 +14,37 @@
   let searchEl: HTMLInputElement;
 
   onMount(() => {
-    start({ git: true });
+    start({ git: true, running: true });
   });
 
   const results = $derived(search(app.projects, query));
+  const profiles = $derived(app.config?.profiles ?? []);
+  let editingProfile = $state<Profile | null | undefined>(undefined);
+  const runningList = $derived(app.projects.filter((p) => runningOf(p.path)));
+  let confirmStop = $state(false);
+  let confirmTimer: ReturnType<typeof setTimeout>;
+
+  function nameOf(path: string) {
+    return app.projects.find((p) => keyOf(p.path) === keyOf(path))?.name ?? path.split(/[\\/]/).pop();
+  }
+  function profileMissing(pr: Profile) {
+    return pr.items.filter((i) => !app.projects.find((p) => keyOf(p.path) === keyOf(i.project))?.exists).length;
+  }
+  async function openProfile(pr: Profile) {
+    await call('launch_profile', { id: pr.id });
+    recheckRunning();
+  }
+  async function stopAll() {
+    if (!confirmStop) {
+      confirmStop = true;
+      clearTimeout(confirmTimer);
+      confirmTimer = setTimeout(() => (confirmStop = false), 3500);
+      return;
+    }
+    confirmStop = false;
+    await call('stop_all');
+    recheckRunning();
+  }
   const favorites = $derived(app.projects.filter((p) => metaOf(p.path).favorite));
   const recents = $derived.by(() => {
     const byKey = new Map(app.projects.map((p) => [keyOf(p.path), p]));
@@ -122,6 +150,36 @@
         </section>
       {/if}
 
+      <section>
+        <div class="section-head">
+          <h2>Perfis</h2>
+          <span class="count">{profiles.length || ''}</span>
+          <button class="link" onclick={() => (editingProfile = null)}>+ novo perfil</button>
+        </div>
+        {#if profiles.length}
+          <div class="profiles">
+            {#each profiles as pr (pr.id)}
+              <div class="profile">
+                <div class="pr-head">
+                  <Icon name="layers" size={15} />
+                  <h3>{pr.name}</h3>
+                  <button class="icon-btn" title="Editar perfil" onclick={() => (editingProfile = pr)}><Icon name="edit" size={14} /></button>
+                </div>
+                <ul>
+                  {#each pr.items as it}
+                    <li><span class="pr-name">{nameOf(it.project)}</span><span class="mono pr-cmd">{it.command || 'terminal'}</span></li>
+                  {/each}
+                </ul>
+                {#if profileMissing(pr)}<span class="chip warn"><Icon name="alert" size={11} /> {profileMissing(pr)} pasta(s) não encontrada(s)</span>{/if}
+                <button class="btn primary small open-all" onclick={() => openProfile(pr)}><Icon name="play" size={11} /> Abrir tudo</button>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <p class="muted hint">Abra vários terminais de uma vez (ex.: frontend + backend + bot). <button class="link inline" onclick={() => (editingProfile = null)}>Criar perfil</button></p>
+        {/if}
+      </section>
+
       {#if recents.length}
         <section>
           <div class="section-head">
@@ -164,7 +222,31 @@
       {/if}
     {/if}
   </main>
+
+  <footer class="status">
+    {#if runningList.length}
+      <span class="run-dot"></span>
+      <span><strong>{runningList.length}</strong> {runningList.length === 1 ? 'projeto rodando' : 'projetos rodando'}</span>
+      <div class="run-list">
+        {#each runningList as p (p.path)}
+          {@const r = runningOf(p.path)!}
+          <button class="run-item" title={r.ports.length ? `Abrir http://localhost:${r.ports[0]}` : r.processes.map((x) => x.name).join(', ')} onclick={() => r.ports.length && openUrl(`http://localhost:${r.ports[0]}`)}>
+            {p.name}{#if r.ports.length}<span class="mono">:{r.ports.join(', :')}</span>{/if}
+          </button>
+        {/each}
+      </div>
+      <button class="btn small stop-all" class:confirm={confirmStop} onclick={stopAll}><Icon name="stop" size={11} /> {confirmStop ? 'Confirmar: parar tudo' : 'Parar tudo'}</button>
+    {:else}
+      <span class="muted">Nada rodando</span>
+      <span class="spacer"></span>
+      <span class="faint">{app.projects.length} projetos</span>
+    {/if}
+  </footer>
 </div>
+
+{#if editingProfile !== undefined}
+  <ProfileEditor profile={editingProfile} onclose={() => (editingProfile = undefined)} />
+{/if}
 
 {#if showSettings && app.config}
   <Settings onclose={() => (showSettings = false)} />
@@ -283,6 +365,119 @@
   }
   .count {
     font-size: 11.5px;
+    color: var(--faint);
+  }
+  .profiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+  }
+  .profile {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: linear-gradient(180deg, rgba(230, 178, 62, 0.06), transparent 70%), var(--card);
+    border: 1px solid var(--line-soft);
+  }
+  .pr-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--accent);
+  }
+  .pr-head h3 {
+    flex: 1;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .profile ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .profile li {
+    display: flex;
+    gap: 8px;
+    font-size: 12.5px;
+    min-width: 0;
+  }
+  .pr-name {
+    white-space: nowrap;
+  }
+  .pr-cmd {
+    color: var(--faint);
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .open-all {
+    align-self: flex-start;
+    margin-top: 2px;
+  }
+  .hint {
+    margin: 0;
+    font-size: 12.5px;
+  }
+  .link.inline {
+    margin: 0;
+    font-size: inherit;
+    color: var(--accent);
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 18px;
+    border-top: 1px solid var(--line-soft);
+    background: var(--bg);
+    font-size: 12.5px;
+    flex: none;
+  }
+  .run-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 0 3px rgba(95, 191, 138, 0.18);
+  }
+  .run-list {
+    flex: 1;
+    display: flex;
+    gap: 6px;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .run-item {
+    display: inline-flex;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--card);
+    border: 1px solid var(--line-soft);
+    white-space: nowrap;
+  }
+  .run-item .mono {
+    color: var(--ok);
+    font-size: 11.5px;
+  }
+  .stop-all:hover,
+  .stop-all.confirm {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+  .spacer {
+    flex: 1;
+  }
+  .faint {
     color: var(--faint);
   }
   .link {

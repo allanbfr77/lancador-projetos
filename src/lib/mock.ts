@@ -111,6 +111,20 @@ export function createMock(emit: (ev: string, p?: unknown) => void) {
         if (args.meta.group && !config.groups.includes(args.meta.group)) config.groups.push(args.meta.group);
         changed();
         return null;
+      case 'save_profile': {
+        const pr = args.profile;
+        if (!pr.id) pr.id = 'p' + Date.now();
+        const i = config.profiles.findIndex((x) => x.id === pr.id);
+        if (i >= 0) config.profiles[i] = pr;
+        else config.profiles.push(pr);
+        changed();
+        return pr.id;
+      }
+      case 'running_status':
+        return [
+          { path: `${P}\\site-invb`, processes: [{ pid: 1, name: 'node.exe' }], shells: 1, ports: [5173] },
+          { path: `${P}\\api-invb`, processes: [{ pid: 2, name: 'bun.exe' }], shells: 1, ports: [3000, 9229] },
+        ];
       case 'clear_recents':
         config.recents = [];
         changed();

@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from './lib/Icon.svelte';
   import { app, call, keyOf, metaOf, search, start, refresh, toast } from './lib/store.svelte';
+  import type { Profile } from './lib/api';
   import { invoke, listen, type Project } from './lib/api';
 
   let query = $state('');
@@ -36,8 +37,18 @@
     };
     return [...ps].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   });
-  const results = $derived(ordered.slice(0, 50));
-  const current = $derived(results[sel]);
+  type Entry = { kind: 'project'; p: Project } | { kind: 'profile'; pr: Profile };
+  const profileHits = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    const all = app.config?.profiles ?? [];
+    return q ? all.filter((pr) => pr.name.toLowerCase().includes(q)) : all;
+  });
+  const results = $derived<Entry[]>([
+    ...profileHits.slice(0, 5).map((pr) => ({ kind: 'profile' as const, pr })),
+    ...ordered.slice(0, 50).map((p) => ({ kind: 'project' as const, p })),
+  ]);
+  const entry = $derived(results[sel]);
+  const current = $derived(entry?.kind === 'project' ? entry.p : undefined);
   const items = $derived(current ? [...current.scripts.map((s) => ({ name: s.name, cmd: s.command })), ...(metaOf(current.path).commands ?? []).map((c) => ({ name: c.name, cmd: c.cmd }))] : []);
 
   $effect(() => {
@@ -100,6 +111,10 @@
           call('open_editor', { path: current.path }).then((r) => {
             if (r !== undefined) hide();
           });
+        } else if (entry?.kind === 'profile') {
+          call('launch_profile', { id: entry.pr.id }).then((r) => {
+            if (r !== undefined) hide();
+          });
         } else if (scriptSel >= 0) {
           run(current, items[scriptSel].cmd, items[scriptSel].name);
         } else run(current);
@@ -115,7 +130,17 @@
     <button class="icon-btn" title="Abrir janela principal" onclick={() => { invoke('show_main'); hide(); }}><Icon name="layers" size={15} /></button>
   </div>
   <div class="list" bind:this={listEl}>
-    {#each results as p, i (p.path)}
+    {#each results as e, i (e.kind === 'project' ? e.p.path : 'perfil:' + e.pr.id)}
+      {#if e.kind === 'profile'}
+        <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmousemove={() => { if (sel !== i) { sel = i; scriptSel = -1; } }} onclick={() => call('launch_profile', { id: e.pr.id }).then((r) => { if (r !== undefined) hide(); })} onkeydown={() => {}}>
+          <span class="pr-icon"><Icon name="layers" size={15} /></span>
+          <div class="info">
+            <div class="name">{e.pr.name} <span class="tag">perfil</span></div>
+            <div class="path">{e.pr.items.length} {e.pr.items.length === 1 ? 'terminal' : 'terminais'} · Enter abre tudo</div>
+          </div>
+        </div>
+      {:else}
+      {@const p = e.p}
       <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmousemove={() => { if (sel !== i) { sel = i; scriptSel = -1; } }} onclick={() => run(p)} onkeydown={() => {}}>
         <div class="info">
           <div class="name">{p.name}{#if metaOf(p.path).favorite}<span class="star"><Icon name="star" size={11} fill /></span>{/if}</div>
@@ -124,12 +149,13 @@
         {#if i === sel && items.length}
           <div class="scripts">
             {#each items.slice(0, 6) as s, j}
-              <button class="s" class:on={scriptSel === j} title={s.cmd} onclick={(e) => { e.stopPropagation(); run(p, s.cmd, s.name); }}>{s.name}</button>
+              <button class="s" class:on={scriptSel === j} title={s.cmd} onclick={(ev) => { ev.stopPropagation(); run(p, s.cmd, s.name); }}>{s.name}</button>
             {/each}
             {#if items.length > 6 && scriptSel >= 6}<span class="s on">{items[scriptSel].name}</span>{/if}
           </div>
         {/if}
       </div>
+      {/if}
     {:else}
       <div class="none">{app.loaded ? 'Nenhum projeto encontrado.' : 'Carregando…'}</div>
     {/each}
@@ -195,6 +221,23 @@
     align-items: center;
     gap: 6px;
     font-weight: 600;
+  }
+  .pr-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--accent);
+    background: var(--accent-bg);
+  }
+  .tag {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--accent);
+    border: 1px solid var(--accent-line);
+    border-radius: 5px;
+    padding: 0 5px;
   }
   .star {
     color: var(--accent);

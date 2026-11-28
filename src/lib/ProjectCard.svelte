@@ -2,7 +2,7 @@
   import type { Project } from './api';
   import Icon from './Icon.svelte';
   import ProjectEditor from './ProjectEditor.svelte';
-  import { call, gitOf, launch, metaOf, saveMeta } from './store.svelte';
+  import { call, gitOf, launch, localUrl, metaOf, recheckRunning, runningOf, saveMeta } from './store.svelte';
   import { openUrl, pickFolder } from './api';
 
   let { project: p }: { project: Project } = $props();
@@ -13,6 +13,13 @@
   let menu = $state(false);
   let editing = $state(false);
   const git = $derived(gitOf(p.path));
+  const run = $derived(runningOf(p.path));
+  const url = $derived(localUrl(p.path));
+
+  async function stop() {
+    await call('stop_project', { path: p.path });
+    recheckRunning();
+  }
 
   const meta = $derived(metaOf(p.path));
   const primary = $derived(p.scripts.find((s) => PRIMARY.includes(s.name))?.name);
@@ -39,7 +46,7 @@
   }
 </script>
 
-<article class="card" class:missing={!p.exists}>
+<article class="card" class:missing={!p.exists} class:running={!!run}>
   <header>
     <div class="title">
       <h3 title={p.path}>{p.name}</h3>
@@ -60,6 +67,15 @@
     </div>
   </header>
   <div class="path mono" title={p.path}><bdi>{p.path}</bdi></div>
+  {#if run}
+    <div class="row run-row">
+      <span class="chip ok" title={run.processes.map((x) => x.name).join(', ')}><span class="dot"></span>rodando</span>
+      {#each run.ports.slice(0, 4) as port}
+        <button class="chip port" title={`Abrir http://localhost:${port}`} onclick={() => openUrl(`http://localhost:${port}`)}>:{port}</button>
+      {/each}
+      <button class="chip stop" title="Parar o que está rodando (os terminais continuam abertos)" onclick={stop}><Icon name="stop" size={10} /> parar</button>
+    </div>
+  {/if}
   {#if p.exists && (git?.branch || meta.group)}
     <div class="row meta-row">
       {#if git?.branch}
@@ -109,8 +125,11 @@
       <button class="btn small" title="Abrir terminal na pasta" onclick={() => launch(p)}><Icon name="terminal" size={14} /> Terminal</button>
       <button class="icon-btn" title="Abrir no editor" onclick={() => call('open_editor', { path: p.path })}><Icon name="code" /></button>
       <button class="icon-btn" title="Abrir no Explorer" onclick={() => call('open_explorer', { path: p.path })}><Icon name="folder" /></button>
+      {#if url}
+        <button class="icon-btn" title={`Abrir ${url}`} onclick={() => openUrl(url!)}><Icon name="globe" /></button>
+      {/if}
       {#if git?.webUrl}
-        <button class="icon-btn" title={`Abrir repositório: ${git.webUrl}`} onclick={() => openUrl(git!.webUrl!)}><Icon name={git.webUrl.includes('github.com') ? 'github' : 'globe'} /></button>
+        <button class="icon-btn" title={`Abrir repositório: ${git.webUrl}`} onclick={() => openUrl(git!.webUrl!)}><Icon name="github" /></button>
       {/if}
       <button class="icon-btn edit" title="Editar notas e comandos" onclick={() => (editing = true)}><Icon name="note" /></button>
     </footer>
@@ -263,6 +282,32 @@
   }
   .meta-row {
     margin-top: -2px;
+  }
+  .card.running {
+    border-color: rgba(95, 191, 138, 0.28);
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 0 3px rgba(95, 191, 138, 0.18);
+  }
+  .chip.port {
+    font-family: var(--mono);
+    color: var(--ok);
+    background: var(--ok-bg);
+    cursor: pointer;
+  }
+  .chip.port:hover {
+    text-decoration: underline;
+  }
+  .chip.stop {
+    cursor: pointer;
+  }
+  .chip.stop:hover {
+    color: var(--danger);
+    background: var(--danger-bg);
   }
   footer .edit {
     margin-left: auto;
