@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,8 +13,19 @@ function sh(cmd, args) {
   return spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell: win });
 }
 
-if (sh('cargo', ['--version']).status !== 0) {
-  console.error('\nRust não encontrado. Instale em https://rustup.rs (no Windows, com as "C++ build tools" do Visual Studio).');
+// Rust instalado mas fora do PATH desta janela (comum logo depois de instalar): usa a pasta padrão.
+const cargoBin = join(homedir(), '.cargo', 'bin');
+if (existsSync(join(cargoBin, win ? 'cargo.exe' : 'cargo'))) {
+  process.env.PATH = `${cargoBin}${win ? ';' : ':'}${process.env.PATH}`;
+}
+if (spawnSync('cargo', ['--version'], { stdio: 'ignore', shell: win }).status !== 0) {
+  console.error(`
+Rust não encontrado. Para instalar no Windows (PowerShell):
+
+  winget install Rustlang.Rustup
+  winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+
+Depois feche e abra o PowerShell e rode "npm run gerar" de novo.`);
   process.exit(1);
 }
 if (!existsSync(join(root, 'node_modules'))) {
