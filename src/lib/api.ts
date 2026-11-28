@@ -44,6 +44,7 @@ export interface ProjectMeta {
   notes?: string;
   commands?: CustomCommand[];
   url?: string;
+  main?: string;
 }
 
 export interface ProfileItem {

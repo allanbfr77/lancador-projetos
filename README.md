@@ -26,7 +26,8 @@ O instalador também sai pronto no GitHub Actions (artefato `instalador-windows`
 
 - Na primeira vez, escolha a **pasta raiz** dos seus projetos. Tudo o que tiver `package.json`, `Cargo.toml`,
   `pyproject.toml`, `go.mod`, `deno.json`, `.csproj` ou `.git` aparece sozinho. Pastas avulsas: botão `+`.
-- Clique num script para abrir o terminal na pasta já rodando o comando. **Terminal** abre só o terminal.
+- Cada cartão tem o script principal em destaque (dev/start) e o botão **Scripts**, que lista todos, separados
+  por subpasta. Na lista, a estrela escolhe qual script vira o botão principal. O ícone `>_` abre só o terminal.
   O gerenciador (npm, bun, pnpm, yarn) é detectado pelo lockfile.
 - Projeto dividido em subpastas (ex.: `Lyra\controller` e `Lyra\server`): os scripts de cada uma aparecem como
   `controller · start`, `server · start` e rodam na subpasta certa. No menu `⋯` do cartão, **Criar perfil com

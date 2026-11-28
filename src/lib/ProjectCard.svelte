@@ -1,60 +1,15 @@
 <script lang="ts">
-  import type { Project } from './api';
+  import type { Profile, Project } from './api';
   import Icon from './Icon.svelte';
   import ProjectEditor from './ProjectEditor.svelte';
   import ProfileEditor from './ProfileEditor.svelte';
-  import type { Profile } from './api';
+  import ScriptMenu from './ScriptMenu.svelte';
   import { call, gitOf, launch, localUrl, metaOf, recheckRunning, runScript, runningOf, saveMeta } from './store.svelte';
   import { openUrl, pickFolder } from './api';
 
   let { project: p }: { project: Project } = $props();
 
-  const PRIMARY = ['dev', 'start', 'dev:start', 'serve', 'cargo run', 'go run', 'dotnet run', 'runserver'];
-  const LIMIT = 6;
-  let expanded = $state(false);
-  let menu = $state(false);
-  let editing = $state(false);
-  let draft = $state<Profile | null>(null);
-
-  /** Perfil pronto com o script principal de cada subpasta (ex.: controller + server). */
-  function profileFromParts() {
-    menu = false;
-    draft = {
-      id: '',
-      name: p.name,
-      items: p.parts.map((part) => {
-        const own = p.scripts.filter((s) => s.dir === part.path);
-        const main = own.find((s) => /· (dev|start)$/.test(s.name)) ?? own.find((s) => !s.name.endsWith('install')) ?? own[0];
-        return { project: part.path, command: main?.command ?? '' };
-      }),
-    };
-  }
-  const git = $derived(gitOf(p.path));
-  const run = $derived(runningOf(p.path));
-  const url = $derived(localUrl(p.path));
-
-  async function stop() {
-    await call('stop_project', { path: p.path });
-    recheckRunning();
-  }
-
-  const meta = $derived(metaOf(p.path));
-  const own = $derived(p.scripts.filter((s) => !s.dir));
-  const primary = $derived(own.find((s) => PRIMARY.includes(s.name))?.name);
-  const shown = $derived(expanded ? own : own.slice(0, LIMIT));
-  /** Scripts de cada subpasta, com o principal (start/dev) primeiro. */
-  const partGroups = $derived(
-    (p.parts ?? []).map((part) => {
-      const list = p.scripts
-        .filter((s) => s.dir === part.path)
-        .map((s) => ({ ...s, short: s.name.slice(part.name.length + 3) }));
-      const rank = (n: string) => (PRIMARY.includes(n) ? PRIMARY.indexOf(n) : 100);
-      list.sort((a, b) => rank(a.short) - rank(b.short));
-      return { part, list };
-    }),
-  );
-  let openParts = $state<Record<string, boolean>>({});
-  const PART_LIMIT = 3;
+  const PRIMARY = ['dev', 'start', 'dev:start', 'serve', 'cargo run', 'go run', 'dotnet run', 'runserver', 'abrir index.html'];
   const kindLabel: Record<string, string> = {
     node: 'Node',
     rust: 'Rust',
@@ -64,9 +19,56 @@
     dotnet: '.NET',
     docker: 'Docker',
     supabase: 'Supabase',
+    web: 'HTML',
   };
-  const kinds = $derived(p.kinds.filter((k) => k !== 'git' && kindLabel[k]));
 
+  let menu = $state(false);
+  let editing = $state(false);
+  let scriptsOpen = $state(false);
+  let scriptsBtn = $state<HTMLButtonElement>();
+  let draft = $state<Profile | null>(null);
+
+  const meta = $derived(metaOf(p.path));
+  const git = $derived(gitOf(p.path));
+  const run = $derived(runningOf(p.path));
+  const url = $derived(localUrl(p.path));
+  const total = $derived(p.scripts.length + (meta.commands?.length ?? 0));
+  const tag = $derived(p.packageManager ?? kindLabel[p.kinds.find((k) => kindLabel[k]) ?? ''] ?? '');
+
+  /** Botão principal: o escolhido pelo usuário, senão dev/start da raiz, senão o de uma subpasta. */
+  const main = $derived.by(() => {
+    if (meta.main) {
+      const m = p.scripts.find((s) => s.name === meta.main);
+      if (m) return m;
+    }
+    const short = (n: string) => n.split(' · ').pop()!;
+    const rank = (n: string) => {
+      const i = PRIMARY.indexOf(short(n));
+      return i < 0 ? 100 : i;
+    };
+    const root = p.scripts.filter((s) => !s.dir && s.name !== 'install');
+    const best = [...root].sort((a, b) => rank(a.name) - rank(b.name))[0];
+    if (best && rank(best.name) < 100) return best;
+    const parts = p.scripts.filter((s) => s.dir && rank(s.name) < 100).sort((a, b) => rank(a.name) - rank(b.name));
+    return parts[0] ?? best ?? p.scripts[0];
+  });
+
+  function profileFromParts() {
+    menu = false;
+    draft = {
+      id: '',
+      name: p.name,
+      items: p.parts.map((part) => {
+        const own = p.scripts.filter((s) => s.dir === part.path);
+        const m = own.find((s) => /· (dev|start)$/.test(s.name)) ?? own.find((s) => !s.name.endsWith('install')) ?? own[0];
+        return { project: part.path, command: m?.command ?? '' };
+      }),
+    };
+  }
+  async function stop() {
+    await call('stop_project', { path: p.path });
+    recheckRunning();
+  }
   async function relink() {
     const n = await pickFolder(`Nova pasta de ${p.name}`);
     if (n) await call('relink_project', { old: p.path, new: n }, 'Projeto reconectado.');
@@ -79,13 +81,13 @@
 
 <article class="card" class:missing={!p.exists} class:running={!!run}>
   <header>
-    <div class="title">
-      <h3 title={p.path}>{p.name}</h3>
-      {#if p.packageManager}<span class="chip">{p.packageManager}</span>{/if}
-      {#each kinds as k}{#if !(k === 'node' && p.packageManager)}<span class="chip">{kindLabel[k]}</span>{/if}{/each}
-    </div>
+    <h3 title={p.name}>{p.name}</h3>
+    {#if tag}<span class="tag">{tag}</span>{/if}
+    <span class="spacer"></span>
+    <button class="icon-btn star" class:on={meta.favorite} title={meta.favorite ? 'Tirar dos favoritos' : 'Favoritar'} onclick={() => saveMeta(p.path, { favorite: !meta.favorite })}>
+      <Icon name="star" size={14} fill={meta.favorite} />
+    </button>
     <div class="menu-wrap">
-      <button class="icon-btn" class:on={meta.favorite} title={meta.favorite ? 'Tirar dos favoritos' : 'Favoritar'} onclick={() => saveMeta(p.path, { favorite: !meta.favorite })}><Icon name="star" size={15} fill={meta.favorite} /></button>
       <button class="icon-btn" title="Mais opções" onclick={() => (menu = !menu)}><Icon name="more" /></button>
       {#if menu}
         <button class="backdrop" aria-label="Fechar menu" onclick={() => (menu = false)}></button>
@@ -101,88 +103,59 @@
     </div>
   </header>
   <div class="path mono" title={p.path}><bdi>{p.path}</bdi></div>
-  {#if run}
-    <div class="row run-row">
-      <span class="chip ok" title={run.processes.map((x) => x.name).join(', ')}><span class="dot"></span>rodando</span>
-      {#each run.ports.slice(0, 4) as port}
-        <button class="chip port" title={`Abrir http://localhost:${port}`} onclick={() => openUrl(`http://localhost:${port}`)}>:{port}</button>
-      {/each}
-      <button class="chip stop" title="Parar o que está rodando (os terminais continuam abertos)" onclick={stop}><Icon name="stop" size={10} /> parar</button>
-    </div>
-  {/if}
-  {#if p.exists && (git?.branch || meta.group)}
-    <div class="row meta-row">
-      {#if git?.branch}
-        <span class="chip" title="Branch atual"><Icon name="branch" size={12} />{git.branch}</span>
-        {#if git.changes}
-          <span class="chip warn" title="Alterações não commitadas">● {git.changes} {git.changes === 1 ? 'alteração' : 'alterações'}</span>
-        {/if}
-      {/if}
-      {#if meta.group}<span class="chip accent">{meta.group}</span>{/if}
-    </div>
-  {/if}
 
   {#if !p.exists}
-    <div class="alert">
-      <Icon name="alert" size={14} />
-      <span>Pasta não encontrada. Foi movida ou apagada?</span>
-    </div>
-    <div class="row">
-      <button class="btn small" onclick={relink}><Icon name="folder" size={14} /> Localizar pasta</button>
+    <div class="status warn-line"><Icon name="alert" size={13} /> Pasta não encontrada. Foi movida ou apagada?</div>
+    <div class="actions">
+      <button class="btn small" onclick={relink}><Icon name="folder" size={13} /> Localizar pasta</button>
       <button class="btn small ghost" onclick={() => remove(true)}>Remover</button>
     </div>
   {:else}
-    {#if p.needsInstall}
-      <div class="row"><span class="chip warn"><Icon name="alert" size={12} /> Dependências não instaladas</span></div>
-    {/if}
-    {#if meta.notes}<p class="notes">{meta.notes}</p>{/if}
-
-    {#if p.scripts.length || meta.commands?.length}
-      <div class="scripts">
-        {#each shown as s (s.name + s.command)}
-          <button class="script" class:primary={s.name === primary} title={s.command} onclick={() => runScript(p, s)}>
-            <Icon name="play" size={10} />{s.name}
-          </button>
+    <div class="status">
+      {#if run}
+        <span class="st ok" title={run.processes.map((x) => x.name).join(', ')}><span class="dot"></span>rodando</span>
+        {#each run.ports.slice(0, 2) as port}
+          <button class="st port" title={`Abrir http://localhost:${port}`} onclick={() => openUrl(`http://localhost:${port}`)}>:{port}</button>
         {/each}
-        {#if own.length > LIMIT}
-          <button class="script more" onclick={() => (expanded = !expanded)}>{expanded ? 'menos' : `+${own.length - LIMIT}`}</button>
-        {/if}
-        {#each meta.commands ?? [] as c}
-          <button class="script custom" title={c.cmd} onclick={() => launch(p, c.cmd, c.name)}><Icon name="play" size={10} />{c.name}</button>
-        {/each}
-      </div>
-      {#each partGroups as g (g.part.path)}
-        <div class="part">
-          <span class="part-name" title={g.part.path}><Icon name="folder" size={11} />{g.part.name}</span>
-          {#each openParts[g.part.path] ? g.list : g.list.slice(0, PART_LIMIT) as s (s.name)}
-            <button class="script" class:primary={PRIMARY.includes(s.short)} title={`${s.command}  (em ${g.part.name})`} onclick={() => runScript(p, s)}>
-              <Icon name="play" size={10} />{s.short}
-            </button>
-          {/each}
-          {#if g.list.length > PART_LIMIT}
-            <button class="script more" onclick={() => (openParts[g.part.path] = !openParts[g.part.path])}>{openParts[g.part.path] ? 'menos' : `+${g.list.length - PART_LIMIT}`}</button>
-          {/if}
-        </div>
-      {/each}
-    {:else}
-      <div class="muted small">Nenhum script encontrado.</div>
-    {/if}
-
-    <footer>
-      <button class="btn small" title="Abrir terminal na pasta" onclick={() => launch(p)}><Icon name="terminal" size={14} /> Terminal</button>
-      <button class="icon-btn" title="Abrir no editor" onclick={() => call('open_editor', { path: p.path })}><Icon name="code" /></button>
-      <button class="icon-btn" title="Abrir no Explorer" onclick={() => call('open_explorer', { path: p.path })}><Icon name="folder" /></button>
-      {#if url}
-        <button class="icon-btn" title={`Abrir ${url}`} onclick={() => openUrl(url!)}><Icon name="globe" /></button>
+        <button class="st stop" title="Parar (os terminais continuam abertos)" onclick={stop}><Icon name="stop" size={9} /> parar</button>
       {/if}
+      {#if git?.branch}
+        <span class="st" title="Branch atual"><Icon name="branch" size={11} />{git.branch}</span>
+        {#if git.changes}<span class="st warn" title="Alterações não commitadas">● {git.changes}</span>{/if}
+      {/if}
+      {#if p.needsInstall}<span class="st warn" title="Dependências não instaladas (node_modules ausente)"><Icon name="alert" size={11} /> instalar</span>{/if}
+      {#if meta.group}<span class="st accent">{meta.group}</span>{/if}
+      {#if meta.notes}<span class="st note" title={meta.notes}><Icon name="note" size={11} /> nota</span>{/if}
+    </div>
+
+    <div class="actions">
+      {#if main}
+        <button class="btn small run" title={`${main.command}${main.dir ? `  (em ${main.name.split(' · ')[0]})` : ''}`} onclick={() => runScript(p, main)}>
+          <Icon name={main.source === 'browser' ? 'globe' : 'play'} size={10} /><span class="mono">{main.name}</span>
+        </button>
+      {/if}
+      {#if total > (main ? 1 : 0)}
+        <button class="btn small ghost scripts" bind:this={scriptsBtn} class:open={scriptsOpen} onclick={() => (scriptsOpen = !scriptsOpen)} title="Todos os scripts">
+          Scripts <span class="count">{total}</span>
+        </button>
+      {/if}
+      <span class="spacer"></span>
+      <button class="icon-btn" title="Abrir terminal na pasta" onclick={() => launch(p)}><Icon name="terminal" size={15} /></button>
+      <button class="icon-btn" title="Abrir no editor" onclick={() => call('open_editor', { path: p.path })}><Icon name="code" size={15} /></button>
+      <button class="icon-btn" title="Abrir no Explorer" onclick={() => call('open_explorer', { path: p.path })}><Icon name="folder" size={15} /></button>
       {#if git?.webUrl}
-        <button class="icon-btn" title={`Abrir repositório: ${git.webUrl}`} onclick={() => openUrl(git!.webUrl!)}><Icon name="github" /></button>
+        <button class="icon-btn" title={`Repositório: ${git.webUrl}`} onclick={() => openUrl(git!.webUrl!)}><Icon name="github" size={15} /></button>
       {/if}
-      <button class="icon-btn edit" title="Editar notas e comandos" onclick={() => (editing = true)}><Icon name="note" /></button>
-    </footer>
+      {#if url}
+        <button class="icon-btn live" title={`Abrir ${url}`} onclick={() => openUrl(url!)}><Icon name="globe" size={15} /></button>
+      {/if}
+    </div>
   {/if}
 </article>
 
+{#if scriptsOpen && scriptsBtn}
+  <ScriptMenu project={p} anchor={scriptsBtn} onclose={() => (scriptsOpen = false)} />
+{/if}
 {#if editing}
   <ProjectEditor project={p} onclose={() => (editing = false)} />
 {/if}
@@ -192,13 +165,14 @@
 
 <style>
   .card {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 14px 14px 12px;
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    gap: 6px;
+    height: 148px;
+    padding: 14px 14px 12px 16px;
     background: var(--card);
     border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
+    border-radius: 12px;
     min-width: 0;
     transition: border-color 0.15s, background 0.15s;
   }
@@ -206,23 +180,18 @@
     border-color: var(--line);
     background: var(--card-hover);
   }
+  .card.running {
+    border-color: rgba(95, 191, 138, 0.3);
+  }
   .card.missing {
     border-style: dashed;
-    opacity: 0.85;
   }
   header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 7px;
     min-width: 0;
-  }
-  .title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex-wrap: wrap;
+    margin: -4px -6px 0 0;
   }
   h3 {
     margin: 0;
@@ -231,7 +200,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 100%;
+  }
+  .tag {
+    flex: none;
+    font-size: 11px;
+    color: var(--faint);
+  }
+  .spacer {
+    flex: 1;
+  }
+  .star {
+    opacity: 0;
+  }
+  .card:hover .star,
+  .star.on {
+    opacity: 1;
   }
   .path {
     font-size: 11.5px;
@@ -241,145 +224,102 @@
     white-space: nowrap;
     direction: rtl;
     text-align: left;
-    margin-top: -4px;
+    margin-top: -3px;
   }
-  .alert {
+  .status {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+    min-width: 0;
+    align-self: center;
+  }
+  .warn-line {
     color: var(--warn);
     font-size: 12.5px;
   }
-  .row {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .notes {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--muted);
-    white-space: pre-wrap;
-    border-left: 2px solid var(--accent-line);
-    padding-left: 8px;
-  }
-  .small {
-    font-size: 12.5px;
-  }
-  .scripts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-  .script {
+  .st {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 9px;
-    border-radius: 7px;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
     background: var(--raise);
-    border: 1px solid transparent;
-    font-family: var(--mono);
-    font-size: 12px;
-    color: #d6d5d1;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .script :global(svg) {
-    color: var(--faint);
     flex: none;
   }
-  .script:hover {
-    border-color: var(--accent-line);
-    color: var(--text);
+  .st.ok {
+    color: var(--ok);
+    background: var(--ok-bg);
   }
-  .script:hover :global(svg) {
+  .st.warn {
+    color: var(--warn);
+    background: var(--warn-bg);
+  }
+  .st.accent {
     color: var(--accent);
-  }
-  .script.primary {
     background: var(--accent-bg);
-    border-color: var(--accent-line);
-    color: var(--accent);
   }
-  .script.primary :global(svg) {
-    color: var(--accent);
+  .st.port {
+    font-family: var(--mono);
+    color: var(--ok);
+    background: var(--ok-bg);
   }
-  .part {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-    padding-top: 6px;
-    border-top: 1px dashed var(--line-soft);
+  .st.port:hover {
+    text-decoration: underline;
   }
-  .part-name {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 84px;
-    font-size: 12px;
-    color: var(--muted);
+  .st.stop:hover {
+    color: var(--danger);
+    background: var(--danger-bg);
   }
-  .part-name :global(svg) {
-    color: var(--faint);
-  }
-  .script.custom {
-    border-color: var(--line);
-    background: transparent;
-  }
-  .script.more {
-    color: var(--muted);
-    font-family: var(--font);
-  }
-  footer {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-top: auto;
-    padding-top: 4px;
-  }
-  footer .btn {
-    margin-right: 4px;
-  }
-  .menu-wrap {
-    position: relative;
-    flex: none;
-    display: flex;
-  }
-  .meta-row {
-    margin-top: -2px;
-  }
-  .card.running {
-    border-color: rgba(95, 191, 138, 0.28);
+  .st.note {
+    cursor: help;
   }
   .dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--ok);
-    box-shadow: 0 0 0 3px rgba(95, 191, 138, 0.18);
   }
-  .chip.port {
-    font-family: var(--mono);
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-right: -6px;
+  }
+  .run {
+    max-width: 52%;
+    border-color: var(--accent-line);
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+  .run:hover {
+    background: rgba(230, 178, 62, 0.18);
+    border-color: var(--accent);
+  }
+  .run .mono {
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scripts .count {
+    font-size: 11px;
+    color: var(--faint);
+  }
+  .scripts.open {
+    color: var(--text);
+    background: var(--raise);
+  }
+  .icon-btn.live {
     color: var(--ok);
-    background: var(--ok-bg);
-    cursor: pointer;
   }
-  .chip.port:hover {
-    text-decoration: underline;
-  }
-  .chip.stop {
-    cursor: pointer;
-  }
-  .chip.stop:hover {
-    color: var(--danger);
-    background: var(--danger-bg);
-  }
-  footer .edit {
-    margin-left: auto;
+  .menu-wrap {
+    position: relative;
+    flex: none;
   }
   .backdrop {
     position: fixed;
@@ -392,7 +332,7 @@
     right: 0;
     top: 32px;
     z-index: 6;
-    min-width: 230px;
+    min-width: 250px;
     padding: 5px;
     background: var(--raise);
     border: 1px solid var(--line);

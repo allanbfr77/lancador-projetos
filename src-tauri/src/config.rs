@@ -67,6 +67,9 @@ pub struct ProjectMeta {
     /// URL fixa do localhost (quando a detecção de porta não basta).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// Script escolhido como botão principal do cartão.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main: Option<String>,
 }
 
 impl ProjectMeta {

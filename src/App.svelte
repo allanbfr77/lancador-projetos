@@ -105,6 +105,7 @@
       {#if app.config}<kbd title="Atalho global: abre a busca rápida de qualquer lugar">{hotkeyLabel(app.config.settings.hotkey)}</kbd>{/if}
     </label>
     <div class="actions">
+      <button class="icon-btn" title="Novo perfil: abre vários terminais de uma vez (ex.: frontend + backend)" onclick={() => (editingProfile = null)}><Icon name="layers" /></button>
       <button class="icon-btn" title="Adicionar projeto" onclick={addProject}><Icon name="plus" /></button>
       <button class="icon-btn" class:spin={scanning} title="Varrer pastas de novo" onclick={rescan}><Icon name="refresh" /></button>
       <button class="icon-btn" title="Configurações" onclick={() => (showSettings = true)}><Icon name="settings" /></button>
@@ -150,6 +151,7 @@
         </section>
       {/if}
 
+      {#if profiles.length}
       <section>
         <div class="section-head">
           <h2>Perfis</h2>
@@ -165,20 +167,19 @@
                   <h3>{pr.name}</h3>
                   <button class="icon-btn" title="Editar perfil" onclick={() => (editingProfile = pr)}><Icon name="edit" size={14} /></button>
                 </div>
-                <ul>
+                <div class="pr-items">
                   {#each pr.items as it}
-                    <li><span class="pr-name">{nameOf(it.project)}</span><span class="mono pr-cmd">{it.command || 'terminal'}</span></li>
+                    <span class="pr-item" title={it.command || 'só o terminal'}>{nameOf(it.project)}</span>
                   {/each}
-                </ul>
+                </div>
                 {#if profileMissing(pr)}<span class="chip warn"><Icon name="alert" size={11} /> {profileMissing(pr)} pasta(s) não encontrada(s)</span>{/if}
                 <button class="btn primary small open-all" onclick={() => openProfile(pr)}><Icon name="play" size={11} /> Abrir tudo</button>
               </div>
             {/each}
           </div>
-        {:else}
-          <p class="muted hint">Abra vários terminais de uma vez (ex.: frontend + backend + bot). <button class="link inline" onclick={() => (editingProfile = null)}>Criar perfil</button></p>
         {/if}
       </section>
+      {/if}
 
       {#if recents.length}
         <section>
@@ -266,7 +267,7 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 12px 18px;
+    padding: 12px 24px;
     border-bottom: 1px solid var(--line-soft);
     background: var(--bg);
   }
@@ -344,16 +345,16 @@
   main {
     flex: 1;
     overflow-y: auto;
-    padding: 6px 18px 24px;
+    padding: 4px 24px 32px;
   }
   section {
-    margin-top: 16px;
+    margin-top: 26px;
   }
   .section-head {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   h2 {
     margin: 0;
@@ -369,15 +370,16 @@
   }
   .profiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 14px;
   }
   .profile {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 12px 14px;
-    border-radius: var(--radius);
+    height: 148px;
+    padding: 12px 14px 12px 16px;
+    border-radius: 12px;
     background: linear-gradient(180deg, rgba(230, 178, 62, 0.06), transparent 70%), var(--card);
     border: 1px solid var(--line-soft);
   }
@@ -394,49 +396,34 @@
     font-weight: 600;
     color: var(--text);
   }
-  .profile ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+  .pr-items {
+    flex: 1;
     display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .profile li {
-    display: flex;
-    gap: 8px;
-    font-size: 12.5px;
-    min-width: 0;
-  }
-  .pr-name {
-    white-space: nowrap;
-  }
-  .pr-cmd {
-    color: var(--faint);
-    font-size: 11.5px;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 5px;
     overflow: hidden;
-    text-overflow: ellipsis;
+  }
+  .pr-item {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: var(--raise);
+    font-size: 12px;
+    line-height: 22px;
+    color: var(--muted);
     white-space: nowrap;
   }
   .open-all {
     align-self: flex-start;
     margin-top: 2px;
   }
-  .hint {
-    margin: 0;
-    font-size: 12.5px;
-  }
-  .link.inline {
-    margin: 0;
-    font-size: inherit;
-    color: var(--accent);
-  }
   .status {
     display: flex;
     align-items: center;
     gap: 10px;
     height: 44px;
-    padding: 0 18px;
+    padding: 0 24px;
     border-top: 1px solid var(--line-soft);
     background: var(--bg);
     font-size: 12.5px;
@@ -524,8 +511,8 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 14px;
   }
   .empty {
     max-width: 520px;
