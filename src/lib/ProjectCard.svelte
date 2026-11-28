@@ -1,0 +1,270 @@
+<script lang="ts">
+  import type { Project } from './api';
+  import Icon from './Icon.svelte';
+  import { call, launch, metaOf } from './store.svelte';
+  import { pickFolder } from './api';
+
+  let { project: p }: { project: Project } = $props();
+
+  const PRIMARY = ['dev', 'start', 'dev:start', 'serve', 'cargo run', 'go run', 'dotnet run', 'runserver'];
+  const LIMIT = 6;
+  let expanded = $state(false);
+  let menu = $state(false);
+
+  const meta = $derived(metaOf(p.path));
+  const primary = $derived(p.scripts.find((s) => PRIMARY.includes(s.name))?.name);
+  const shown = $derived(expanded ? p.scripts : p.scripts.slice(0, LIMIT));
+  const kindLabel: Record<string, string> = {
+    node: 'Node',
+    rust: 'Rust',
+    python: 'Python',
+    go: 'Go',
+    deno: 'Deno',
+    dotnet: '.NET',
+    docker: 'Docker',
+    supabase: 'Supabase',
+  };
+  const kinds = $derived(p.kinds.filter((k) => k !== 'git' && kindLabel[k]));
+
+  async function relink() {
+    const n = await pickFolder(`Nova pasta de ${p.name}`);
+    if (n) await call('relink_project', { old: p.path, new: n }, 'Projeto reconectado.');
+  }
+  function remove(forget: boolean) {
+    menu = false;
+    call('remove_project', { path: p.path, forget }, 'Removido da lista.');
+  }
+</script>
+
+<article class="card" class:missing={!p.exists}>
+  <header>
+    <div class="title">
+      <h3 title={p.path}>{p.name}</h3>
+      {#if p.packageManager}<span class="chip">{p.packageManager}</span>{/if}
+      {#each kinds as k}{#if !(k === 'node' && p.packageManager)}<span class="chip">{kindLabel[k]}</span>{/if}{/each}
+    </div>
+    <div class="menu-wrap">
+      <button class="icon-btn" title="Mais opções" onclick={() => (menu = !menu)}><Icon name="more" /></button>
+      {#if menu}
+        <button class="backdrop" aria-label="Fechar menu" onclick={() => (menu = false)}></button>
+        <div class="menu">
+          <button onclick={() => remove(false)}><Icon name="x" size={14} /> Tirar da lista</button>
+          <button onclick={() => remove(true)}><Icon name="trash" size={14} /> Tirar e apagar dados salvos</button>
+        </div>
+      {/if}
+    </div>
+  </header>
+  <div class="path mono" title={p.path}><bdi>{p.path}</bdi></div>
+
+  {#if !p.exists}
+    <div class="alert">
+      <Icon name="alert" size={14} />
+      <span>Pasta não encontrada. Foi movida ou apagada?</span>
+    </div>
+    <div class="row">
+      <button class="btn small" onclick={relink}><Icon name="folder" size={14} /> Localizar pasta</button>
+      <button class="btn small ghost" onclick={() => remove(true)}>Remover</button>
+    </div>
+  {:else}
+    {#if p.needsInstall}
+      <div class="row"><span class="chip warn"><Icon name="alert" size={12} /> Dependências não instaladas</span></div>
+    {/if}
+    {#if meta.notes}<p class="notes">{meta.notes}</p>{/if}
+
+    {#if p.scripts.length || meta.commands?.length}
+      <div class="scripts">
+        {#each shown as s (s.name + s.command)}
+          <button class="script" class:primary={s.name === primary} title={s.command} onclick={() => launch(p, s.command, s.name)}>
+            <Icon name="play" size={10} />{s.name}
+          </button>
+        {/each}
+        {#if p.scripts.length > LIMIT}
+          <button class="script more" onclick={() => (expanded = !expanded)}>{expanded ? 'menos' : `+${p.scripts.length - LIMIT}`}</button>
+        {/if}
+        {#each meta.commands ?? [] as c}
+          <button class="script custom" title={c.cmd} onclick={() => launch(p, c.cmd, c.name)}><Icon name="play" size={10} />{c.name}</button>
+        {/each}
+      </div>
+    {:else}
+      <div class="muted small">Nenhum script encontrado.</div>
+    {/if}
+
+    <footer>
+      <button class="btn small" title="Abrir terminal na pasta" onclick={() => launch(p)}><Icon name="terminal" size={14} /> Terminal</button>
+      <button class="icon-btn" title="Abrir no editor" onclick={() => call('open_editor', { path: p.path })}><Icon name="code" /></button>
+      <button class="icon-btn" title="Abrir no Explorer" onclick={() => call('open_explorer', { path: p.path })}><Icon name="folder" /></button>
+    </footer>
+  {/if}
+</article>
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 14px 12px;
+    background: var(--card);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    min-width: 0;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .card:hover {
+    border-color: var(--line);
+    background: var(--card-hover);
+  }
+  .card.missing {
+    border-style: dashed;
+    opacity: 0.85;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  h3 {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .path {
+    font-size: 11.5px;
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+    margin-top: -4px;
+  }
+  .alert {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--warn);
+    font-size: 12.5px;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .notes {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+    white-space: pre-wrap;
+    border-left: 2px solid var(--accent-line);
+    padding-left: 8px;
+  }
+  .small {
+    font-size: 12.5px;
+  }
+  .scripts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .script {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 7px;
+    background: var(--raise);
+    border: 1px solid transparent;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #d6d5d1;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .script :global(svg) {
+    color: var(--faint);
+    flex: none;
+  }
+  .script:hover {
+    border-color: var(--accent-line);
+    color: var(--text);
+  }
+  .script:hover :global(svg) {
+    color: var(--accent);
+  }
+  .script.primary {
+    background: var(--accent-bg);
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .script.primary :global(svg) {
+    color: var(--accent);
+  }
+  .script.custom {
+    border-color: var(--line);
+    background: transparent;
+  }
+  .script.more {
+    color: var(--muted);
+    font-family: var(--font);
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-top: auto;
+    padding-top: 4px;
+  }
+  footer .btn {
+    margin-right: 4px;
+  }
+  .menu-wrap {
+    position: relative;
+    flex: none;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    cursor: default;
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    top: 32px;
+    z-index: 6;
+    min-width: 230px;
+    padding: 5px;
+    background: var(--raise);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  }
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 6px;
+    text-align: left;
+    color: var(--text);
+  }
+  .menu button:hover {
+    background: var(--line);
+  }
+</style>

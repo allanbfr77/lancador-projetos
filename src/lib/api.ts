@@ -1,0 +1,138 @@
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { listen as tauriListen } from '@tauri-apps/api/event';
+
+export type Terminal = 'wt' | 'powershell' | 'pwsh' | 'cmd';
+export type Shell = 'powershell' | 'pwsh' | 'cmd';
+export type Editor = 'cursor' | 'code';
+
+export interface Script {
+  name: string;
+  command: string;
+  source: string;
+}
+
+export interface Project {
+  path: string;
+  name: string;
+  folder: string;
+  kinds: string[];
+  packageManager: string | null;
+  scripts: Script[];
+  exists: boolean;
+  source: 'scan' | 'manual' | 'meta';
+  needsInstall: boolean;
+  hasGit: boolean;
+}
+
+export interface CustomCommand {
+  name: string;
+  cmd: string;
+}
+
+export interface ProjectMeta {
+  name?: string;
+  favorite?: boolean;
+  group?: string;
+  notes?: string;
+  commands?: CustomCommand[];
+  url?: string;
+}
+
+export interface ProfileItem {
+  project: string;
+  command: string;
+  title?: string;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  items: ProfileItem[];
+}
+
+export interface Recent {
+  path: string;
+  at: number;
+  command?: string;
+}
+
+export interface Settings {
+  terminal: Terminal;
+  shell: Shell;
+  wtReuseWindow: boolean;
+  editor: Editor;
+  hotkey: string;
+  startWithWindows: boolean;
+  startMinimized: boolean;
+  closeToTray: boolean;
+}
+
+export interface Config {
+  version: number;
+  roots: string[];
+  scanDepth: number;
+  manual: string[];
+  hidden: string[];
+  projects: Record<string, ProjectMeta>;
+  groups: string[];
+  profiles: Profile[];
+  recents: Recent[];
+  settings: Settings;
+}
+
+export interface Snapshot {
+  config: Config;
+  projects: Project[];
+  configPath: string;
+  warning: string | null;
+  platform: 'windows' | 'other';
+}
+
+export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+type Handler = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+let mock: Handler | null = null;
+let mockListeners: Record<string, Array<(p: unknown) => void>> = {};
+
+/** Fora do Tauri (navegador comum, testes da interface) usa dados de exemplo. */
+export async function ensureBackend() {
+  if (inTauri || mock) return;
+  const m = await import('./mock');
+  mock = m.createMock((ev, p) => (mockListeners[ev] || []).forEach((f) => f(p)));
+}
+
+export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (inTauri) return tauriInvoke<T>(cmd, args);
+  await ensureBackend();
+  return (await mock!(cmd, args)) as T;
+}
+
+export async function listen(event: string, fn: (payload: unknown) => void): Promise<() => void> {
+  if (inTauri) return tauriListen(event, (e) => fn(e.payload));
+  (mockListeners[event] ||= []).push(fn);
+  return () => {
+    mockListeners[event] = (mockListeners[event] || []).filter((f) => f !== fn);
+  };
+}
+
+export async function pickFolder(title: string): Promise<string | null> {
+  if (!inTauri) return window.prompt(title) || null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({ directory: true, multiple: false, title });
+  return typeof r === 'string' ? r : null;
+}
+
+export async function openUrl(url: string) {
+  if (!inTauri) {
+    window.open(url, '_blank');
+    return;
+  }
+  const { openUrl } = await import('@tauri-apps/plugin-opener');
+  await openUrl(url);
+}
+
+export async function windowLabel(): Promise<string> {
+  if (!inTauri) return new URLSearchParams(location.search).get('view') === 'quick' ? 'quick' : 'main';
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  return getCurrentWindow().label;
+}

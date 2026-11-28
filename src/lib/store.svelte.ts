@@ -1,0 +1,110 @@
+import { invoke, listen, type Config, type Project, type ProjectMeta, type Snapshot } from './api';
+
+export const app = $state({
+  loaded: false,
+  config: null as Config | null,
+  projects: [] as Project[],
+  configPath: '',
+  warning: null as string | null,
+  platform: 'windows' as 'windows' | 'other',
+});
+
+export const toast = $state({ text: '', kind: 'info' as 'info' | 'error', id: 0 });
+
+export function notify(text: string, kind: 'info' | 'error' = 'info') {
+  toast.text = text;
+  toast.kind = kind;
+  const id = ++toast.id;
+  setTimeout(() => {
+    if (toast.id === id) toast.text = '';
+  }, kind === 'error' ? 6000 : 3200);
+}
+
+export async function refresh() {
+  const s = await invoke<Snapshot>('get_state');
+  app.config = s.config;
+  app.projects = s.projects;
+  app.configPath = s.configPath;
+  app.warning = s.warning;
+  app.platform = s.platform;
+  app.loaded = true;
+}
+
+let started = false;
+export async function start() {
+  if (started) return;
+  started = true;
+  await listen('state-changed', () => refresh());
+  await refresh();
+}
+
+/** Chama o backend mostrando o erro, se houver. Retorna false quando falhou. */
+export async function call<T>(cmd: string, args?: Record<string, unknown>, okText?: string): Promise<T | undefined> {
+  try {
+    const r = await invoke<T>(cmd, args);
+    if (typeof r === 'string' && r) notify(r);
+    else if (okText) notify(okText);
+    return r;
+  } catch (e) {
+    notify(String(e), 'error');
+    return undefined;
+  }
+}
+
+export function keyOf(path: string) {
+  return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+}
+
+export function metaOf(path: string): ProjectMeta {
+  const c = app.config;
+  if (!c) return {};
+  const k = keyOf(path);
+  for (const [p, m] of Object.entries(c.projects)) if (keyOf(p) === k) return m;
+  return {};
+}
+
+export function launch(p: Project, command?: string, name?: string) {
+  if (!p.exists) {
+    notify(`A pasta de ${p.name} não foi encontrada.`, 'error');
+    return;
+  }
+  return call('launch', { path: p.path, command: command ?? null, name: name ?? null });
+}
+
+/** Busca aproximada: nome primeiro, depois pasta e caminho. */
+export function search(list: Project[], q: string): Project[] {
+  const query = q.trim().toLowerCase();
+  if (!query) return list;
+  const scored: Array<[number, Project]> = [];
+  for (const p of list) {
+    const s = score(p, query);
+    if (s > 0) scored.push([s, p]);
+  }
+  scored.sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name));
+  return scored.map((x) => x[1]);
+}
+
+function score(p: Project, q: string): number {
+  const name = p.name.toLowerCase();
+  const folder = p.folder.toLowerCase();
+  if (name === q || folder === q) return 100;
+  if (name.startsWith(q) || folder.startsWith(q)) return 80;
+  const words = name.split(/[\s\-_.@/]+/);
+  if (words.some((w) => w.startsWith(q))) return 70;
+  if (name.includes(q) || folder.includes(q)) return 60;
+  const g = metaOf(p.path).group?.toLowerCase();
+  if (g && g.includes(q)) return 40;
+  if (p.path.toLowerCase().includes(q)) return 30;
+  if (subseq(name, q) || subseq(folder, q)) return 20;
+  return 0;
+}
+
+function subseq(s: string, q: string) {
+  let i = 0;
+  for (const ch of s) if (ch === q[i]) i++;
+  return i === q.length;
+}
+
+export function hotkeyLabel(h: string | undefined) {
+  return (h || '').replace(/Space/i, 'Espaço').split('+').join(' + ');
+}

@@ -1,0 +1,106 @@
+// Backend falso para ver e testar a interface no navegador (não vai no app real).
+import type { Config, Project, Snapshot } from './api';
+
+const P = 'C:\\Projetos';
+const proj = (name: string, folder: string, kinds: string[], pm: string | null, scripts: [string, string][], extra: Partial<Project> = {}): Project => ({
+  path: `${P}\\${folder}`,
+  name,
+  folder,
+  kinds,
+  packageManager: pm,
+  scripts: scripts.map(([n, c]) => ({ name: n, command: c, source: kinds[0] === 'rust' ? 'cargo' : 'npm' })),
+  exists: true,
+  source: 'scan',
+  needsInstall: false,
+  hasGit: kinds.includes('git'),
+  ...extra,
+});
+
+export function createMock(emit: (ev: string, p?: unknown) => void) {
+  const config: Config = {
+    version: 1,
+    roots: [P],
+    scanDepth: 3,
+    manual: ['D:\\antigo\\painel'],
+    hidden: [],
+    projects: {
+      [`${P}\\lyra`]: { favorite: true, notes: 'Porta 5173. Lembrar de subir o .env.' },
+      [`${P}\\site-invb`]: { favorite: true, group: 'Igreja', commands: [{ name: 'deploy', cmd: 'vercel --prod' }] },
+      [`${P}\\bot-escala`]: { favorite: true, group: 'Igreja' },
+    },
+    groups: ['Igreja'],
+    profiles: [
+      {
+        id: 'p1',
+        name: 'Site completo',
+        items: [
+          { project: `${P}\\site-invb`, command: 'bun run dev' },
+          { project: `${P}\\api-invb`, command: 'bun dev:start' },
+          { project: `${P}\\bot-escala`, command: 'npm start' },
+        ],
+      },
+    ],
+    recents: [{ path: `${P}\\api-invb`, at: 1764300000 }],
+    settings: {
+      terminal: 'wt',
+      shell: 'powershell',
+      wtReuseWindow: true,
+      editor: 'cursor',
+      hotkey: 'Ctrl+Alt+Space',
+      startWithWindows: false,
+      startMinimized: false,
+      closeToTray: true,
+    },
+  };
+  const projects: Project[] = [
+    proj('api-invb', 'api-invb', ['node', 'git'], 'bun', [['dev:start', 'bun run dev:start'], ['build', 'bun run build'], ['test', 'bun run test']]),
+    proj('bot-escala', 'bot-escala', ['node', 'git'], 'npm', [['start', 'npm start'], ['dev', 'npm run dev']], { needsInstall: true }),
+    proj('lyra', 'lyra', ['node', 'rust', 'git'], 'bun', [['dev', 'bun run dev'], ['tauri', 'bun run tauri'], ['build', 'bun run build'], ['cargo build', 'cargo build --release']]),
+    proj('minha-cli', 'minha-cli', ['rust', 'git'], null, [['cargo run', 'cargo run'], ['cargo build', 'cargo build --release'], ['cargo test', 'cargo test']]),
+    { ...proj('painel', 'painel', [], null, []), path: 'D:\\antigo\\painel', exists: false, source: 'manual' },
+    proj('site-invb', 'site-invb', ['node', 'git'], 'npm', [['dev', 'npm run dev'], ['build', 'npm run build'], ['preview', 'npm run preview'], ['lint', 'npm run lint']]),
+  ];
+  const snap = (): Snapshot => ({
+    config: structuredClone(config),
+    projects: structuredClone(projects),
+    configPath: 'C:\\Users\\voce\\AppData\\Roaming\\LancadorDeProjetos\\config.json',
+    warning: null,
+    platform: 'windows',
+  });
+  const changed = () => setTimeout(() => emit('state-changed'), 0);
+  const log: unknown[] = [];
+  (window as unknown as { __mockLog: unknown[] }).__mockLog = log;
+
+  return async (cmd: string, args: Record<string, any> = {}): Promise<unknown> => {
+    log.push([cmd, args]);
+    switch (cmd) {
+      case 'get_state':
+        return snap();
+      case 'launch':
+        config.recents = [{ path: args.path, at: Date.now() / 1000, command: args.command }, ...config.recents.filter((r) => r.path !== args.path)];
+        changed();
+        return null;
+      case 'save_settings':
+        config.settings = args.settings;
+        changed();
+        return null;
+      case 'add_root':
+        config.roots.push(args.path);
+        changed();
+        return null;
+      case 'remove_root':
+        config.roots = config.roots.filter((r) => r !== args.path);
+        changed();
+        return null;
+      case 'remove_project': {
+        const i = projects.findIndex((p) => p.path === args.path);
+        if (i >= 0) projects.splice(i, 1);
+        changed();
+        return null;
+      }
+      default:
+        changed();
+        return null;
+    }
+  };
+}
