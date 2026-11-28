@@ -384,8 +384,9 @@ mod tests {
             std::fs::create_dir_all(&a).unwrap();
             std::fs::create_dir_all(&b).unwrap();
             let (ca, cb) = match shell {
-                Shell::Cmd => ("echo ok> wt-a.txt & exit", "echo ok> wt-b.txt & exit"),
-                _ => ("Set-Content wt-a.txt ok; exit", "Set-Content wt-b.txt ok; exit"),
+                // Sem "exit": se a primeira aba fechar na hora, o WT fecha a janela antes de abrir a segunda.
+                Shell::Cmd => ("echo ok> wt-a.txt", "echo ok> wt-b.txt"),
+                _ => ("Set-Content wt-a.txt ok", "Set-Content wt-b.txt ok"),
             };
             let settings = Settings { terminal: Terminal::Wt, shell, ..Default::default() };
             let tabs = [
