@@ -243,9 +243,16 @@ pub fn normalize(c: &mut Config) {
     dedupe_paths(&mut c.roots);
     dedupe_paths(&mut c.manual);
     dedupe_paths(&mut c.hidden);
-    c.groups.retain(|g| !g.trim().is_empty());
-    c.groups.dedup();
     c.projects.retain(|_, m| !m.is_empty());
+    // Grupo sem nenhum projeto some sozinho.
+    let used: Vec<String> = c.projects.values().filter_map(|m| m.group.clone()).collect();
+    c.groups.retain(|g| !g.trim().is_empty() && used.contains(g));
+    c.groups.dedup();
+    for g in used {
+        if !c.groups.contains(&g) {
+            c.groups.push(g);
+        }
+    }
     c.recents.truncate(MAX_RECENTS);
     if c.settings.hotkey.trim().is_empty() {
         c.settings.hotkey = Settings::default().hotkey;

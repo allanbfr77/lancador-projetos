@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { app, call, hotkeyLabel } from './store.svelte';
-  import { pickFolder, type Settings, type Terminal, type Shell, type Editor } from './api';
+  import { pickFolder, pickOpenJson, pickSaveJson, type Settings, type Terminal, type Shell, type Editor } from './api';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -15,6 +15,16 @@
   async function addRoot() {
     const p = await pickFolder('Pasta onde ficam seus projetos');
     if (p) await call('add_root', { path: p }, 'Pasta raiz adicionada.');
+  }
+
+  async function exportConfig() {
+    const d = new Date().toISOString().slice(0, 10);
+    const p = await pickSaveJson(`lancador-config-${d}.json`);
+    if (p) await call('export_config', { path: p }, 'Configuração exportada.');
+  }
+  async function importConfig() {
+    const p = await pickOpenJson();
+    if (p) await call('import_config', { path: p });
   }
 
   function captureKey(e: KeyboardEvent) {
@@ -125,9 +135,26 @@
   </section>
 
   <section>
+    <h4>Sistema</h4>
+    <label class="check">
+      <input type="checkbox" checked={s.startWithWindows} onchange={(e) => save({ startWithWindows: e.currentTarget.checked })} />
+      Iniciar com o Windows (abre direto na bandeja)
+    </label>
+    <label class="check">
+      <input type="checkbox" checked={s.closeToTray} onchange={(e) => save({ closeToTray: e.currentTarget.checked })} />
+      Fechar a janela mantém o lançador na bandeja (o atalho continua funcionando)
+    </label>
+  </section>
+
+  <section>
     <h4>Arquivo de configuração</h4>
     <p class="hint mono path">{app.configPath}</p>
-    <p class="hint">Para levar a outro PC, copie este arquivo. Se colocar um config.json ao lado do programa, ele é usado no lugar.</p>
+    <div class="line">
+      <button class="btn small" onclick={() => call('open_config_folder')}><Icon name="folder" size={13} /> Abrir pasta</button>
+      <button class="btn small" onclick={exportConfig}>Exportar…</button>
+      <button class="btn small" onclick={importConfig}>Importar…</button>
+    </div>
+    <p class="hint gap">Para levar a outro PC, exporte e importe lá (ou copie o arquivo). Um config.json ao lado do programa é usado no lugar (modo portátil).</p>
   </section>
 </aside>
 
@@ -274,6 +301,12 @@
     margin-top: 10px;
     color: var(--muted);
     cursor: pointer;
+  }
+  .gap {
+    margin-top: 10px;
+  }
+  .check + .check {
+    margin-top: 8px;
   }
   .check input {
     accent-color: var(--accent);

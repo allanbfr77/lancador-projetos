@@ -14,12 +14,20 @@ administrador.
 ## Usar
 
 - Na primeira vez, escolha a **pasta raiz** dos seus projetos. Tudo o que tiver `package.json`, `Cargo.toml`,
-  `pyproject.toml`, `go.mod`, `deno.json`, `.csproj` ou `.git` aparece sozinho. Dá para adicionar pastas avulsas no `+`.
+  `pyproject.toml`, `go.mod`, `deno.json`, `.csproj` ou `.git` aparece sozinho. Pastas avulsas: botão `+`.
 - Clique num script para abrir o terminal na pasta já rodando o comando. **Terminal** abre só o terminal.
-- **Busca rápida:** `Ctrl + Alt + Espaço` de qualquer lugar. Digite, `Enter` abre o terminal, `Tab` escolhe um
-  script, `Ctrl + Enter` abre no editor, `Esc` fecha.
-- Configurações (engrenagem): terminal (Windows Terminal, PowerShell, PowerShell 7 ou CMD), editor (Cursor ou
-  VS Code), atalho, pastas raiz e profundidade da varredura.
+  O gerenciador (npm, bun, pnpm, yarn) é detectado pelo lockfile.
+- **Busca rápida:** `Ctrl + Alt + Espaço` de qualquer lugar. `Enter` abre o terminal, `Tab` escolhe um script,
+  `Ctrl + Enter` abre no editor, `Esc` fecha. Perfis também aparecem na busca.
+- Em cada cartão: estrela (favorito), branch do git e aviso de alterações não commitadas, editor, Explorer,
+  GitHub e o localhost quando está rodando. No ícone de notas: nome, grupo, notas, endereço local e
+  **comandos próprios** (git pull, deploy, supabase…).
+- **Perfis:** um clique em **Abrir tudo** abre vários terminais (no Windows Terminal, como abas de uma janela).
+- **Rodando:** o cartão mostra "rodando" e as portas abertas; o rodapé lista tudo com **Parar tudo**.
+  Parar encerra os servidores e deixa os terminais abertos.
+- **Bandeja:** fechar a janela mantém o lançador na bandeja (menu com perfis e Parar tudo). Opção de iniciar
+  com o Windows nas configurações.
+- Pasta movida ou apagada aparece com aviso e o botão **Localizar pasta**, que mantém notas e comandos.
 
 ## Configuração
 

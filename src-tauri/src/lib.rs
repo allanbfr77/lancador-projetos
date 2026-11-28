@@ -3,6 +3,7 @@ mod git;
 mod launch;
 mod projects;
 mod running;
+mod tray;
 
 use config::{Config, Profile, ProjectMeta, Settings};
 use projects::Project;
@@ -19,6 +20,7 @@ pub struct AppState {
     warning: Mutex<Option<String>>,
     quick_shown: Mutex<std::time::Instant>,
     probe: Mutex<running::Probe>,
+    tray_sig: Mutex<String>,
 }
 
 #[derive(Serialize)]
@@ -291,27 +293,6 @@ fn update_meta(app: AppHandle, state: State<AppState>, path: String, meta: Proje
     Ok(())
 }
 
-/// Ordem dos grupos; grupos removidos saem dos projetos.
-#[tauri::command]
-fn set_groups(app: AppHandle, state: State<AppState>, groups: Vec<String>, rename: Option<(String, String)>) -> Res<()> {
-    mutate(&app, &state, |c| {
-        if let Some((old, new)) = &rename {
-            for m in c.projects.values_mut() {
-                if m.group.as_deref() == Some(old.as_str()) {
-                    m.group = Some(new.clone()).filter(|g| !g.trim().is_empty());
-                }
-            }
-        }
-        for m in c.projects.values_mut() {
-            if m.group.as_ref().is_some_and(|g| !groups.contains(g)) {
-                m.group = None;
-            }
-        }
-        c.groups = groups;
-        Ok(())
-    })
-}
-
 #[tauri::command]
 fn clear_recents(app: AppHandle, state: State<AppState>) -> Res<()> {
     mutate(&app, &state, |c| {
@@ -408,16 +389,20 @@ fn delete_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<()>
 /// Abre todos os terminais do perfil (no Windows Terminal, como abas de uma janela nova).
 #[tauri::command]
 fn launch_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<Option<String>> {
+    launch_profile_inner(&app, &state, &id)
+}
+
+fn launch_profile_inner(app: &AppHandle, state: &AppState, id: &str) -> Res<Option<String>> {
     let cfg = lock(&state.config).clone();
     let profile = cfg.profiles.iter().find(|p| p.id == id).ok_or("Perfil não encontrado.")?;
     let mut missing = vec![];
     let mut tabs = vec![];
     for item in &profile.items {
         if !Path::new(&item.project).is_dir() {
-            missing.push(project_label(&state, &item.project));
+            missing.push(project_label(state, &item.project));
             continue;
         }
-        let label = project_label(&state, &item.project);
+        let label = project_label(state, &item.project);
         let title = item.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| {
             if item.command.trim().is_empty() { label.clone() } else { format!("{label} · {}", item.command) }
         });
@@ -431,7 +416,7 @@ fn launch_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<Opt
         return Err(if missing.is_empty() { "O perfil está vazio.".into() } else { format!("Pastas não encontradas: {}", missing.join(", ")) });
     }
     let warn = launch::open_tabs(&tabs, &cfg.settings, true)?;
-    let _ = mutate(&app, &state, |c| {
+    let _ = mutate(app, state, |c| {
         for t in tabs.iter().rev() {
             config::push_recent(c, &t.dir.display().to_string(), t.command.clone());
         }
@@ -444,8 +429,9 @@ fn launch_profile(app: AppHandle, state: State<AppState>, id: String) -> Res<Opt
     Ok(if msgs.is_empty() { None } else { Some(msgs.join("\n")) })
 }
 
-/// Fase 4 liga isso ao ícone da bandeja.
-fn update_tray(_app: &AppHandle, _running: usize) {}
+fn update_tray(app: &AppHandle, running: usize) {
+    tray::update(app, running);
+}
 
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Res<()> {
@@ -455,10 +441,69 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
             let _ = register_hotkey(&app, &old.hotkey);
         })?;
     }
+    if old.start_with_windows != settings.start_with_windows {
+        set_autostart(&app, settings.start_with_windows)?;
+    }
     mutate(&app, &state, |c| {
         c.settings = settings;
         Ok(())
-    })
+    })?;
+    tray::refresh(&app, true);
+    Ok(())
+}
+
+fn set_autostart(app: &AppHandle, on: bool) -> Res<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    let r = if on { al.enable() } else { al.disable() };
+    r.map_err(|e| format!("Não foi possível alterar o início com o Windows: {e}"))
+}
+
+#[tauri::command]
+fn export_config(state: State<AppState>, path: String) -> Res<()> {
+    let c = lock(&state.config).clone();
+    config::save(Path::new(&path), &c)
+}
+
+/// Troca a configuração pela de um arquivo (guarda uma cópia da atual antes).
+#[tauri::command]
+async fn import_config(app: AppHandle, path: String) -> Res<String> {
+    let loaded = config::load(Path::new(&path));
+    if let Some(w) = loaded.warning {
+        return Err(format!("Arquivo inválido. {w}"));
+    }
+    if !Path::new(&path).is_file() {
+        return Err("Arquivo não encontrado.".into());
+    }
+    let state = app.state::<AppState>();
+    let backup = state.config_path.with_extension(format!("antes-de-importar-{}.json", config::now_secs()));
+    let _ = std::fs::copy(&state.config_path, &backup);
+    let mut next = loaded.config;
+    let old = lock(&state.config).settings.clone();
+    if old.hotkey != next.settings.hotkey {
+        if let Err(e) = register_hotkey(&app, &next.settings.hotkey) {
+            next.settings.hotkey = old.hotkey.clone();
+            let _ = register_hotkey(&app, &old.hotkey);
+            *lock(&state.warning) = Some(e);
+        }
+    }
+    if old.start_with_windows != next.settings.start_with_windows {
+        let _ = set_autostart(&app, next.settings.start_with_windows);
+    }
+    mutate(&app, &state, |c| {
+        *c = next;
+        Ok(())
+    })?;
+    rescan(app.clone()).await?;
+    tray::refresh(&app, true);
+    Ok(format!("Configuração importada. A anterior foi guardada em {}", backup.display()))
+}
+
+#[tauri::command]
+fn open_config_folder(state: State<AppState>) -> Res<()> {
+    let dir = state.config_path.parent().map(Path::to_path_buf).unwrap_or_default();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    launch::open_explorer(&dir)
 }
 
 #[tauri::command]
@@ -536,6 +581,7 @@ pub fn run() {
         warning: Mutex::new(loaded.warning),
         quick_shown: Mutex::new(std::time::Instant::now()),
         probe: Mutex::new(running::Probe::new()),
+        tray_sig: Mutex::new(String::new()),
     };
 
     tauri::Builder::default()
@@ -543,6 +589,10 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .manage(state)
         .setup(|app| {
             let handle = app.handle().clone();
@@ -574,13 +624,35 @@ pub fn run() {
                     }
                 });
             }
+            if let Err(e) = tray::create(&handle) {
+                eprintln!("bandeja indisponível: {e}");
+            }
+            tray::start_background(handle.clone());
+            // Mantém o registro do "iniciar com o Windows" apontando para este executável.
+            if lock(&st.config).settings.start_with_windows {
+                let _ = set_autostart(&handle, true);
+            }
             if let Some(main) = app.get_webview_window("main") {
                 let h = handle.clone();
+                let m2 = main.clone();
                 main.on_window_event(move |ev| {
-                    if let tauri::WindowEvent::CloseRequested { .. } = ev {
-                        h.exit(0);
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                        let to_tray = lock(&h.state::<AppState>().config).settings.close_to_tray
+                            && h.tray_by_id("principal").is_some();
+                        if to_tray {
+                            api.prevent_close();
+                            let _ = m2.hide();
+                        } else {
+                            h.exit(0);
+                        }
                     }
                 });
+                // Iniciado com o Windows: fica só na bandeja.
+                let minimized = std::env::args().any(|a| a == "--minimized");
+                if !minimized {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
             }
             Ok(())
         })
@@ -600,7 +672,6 @@ pub fn run() {
             save_settings,
             git_info,
             update_meta,
-            set_groups,
             clear_recents,
             running_status,
             stop_project,
@@ -608,6 +679,9 @@ pub fn run() {
             save_profile,
             delete_profile,
             launch_profile,
+            export_config,
+            import_config,
+            open_config_folder,
             show_main,
             hide_quick,
         ])

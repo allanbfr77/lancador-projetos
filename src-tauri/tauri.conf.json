@@ -22,7 +22,8 @@
         "minHeight": 480,
         "theme": "Dark",
         "backgroundColor": "#0d0e10",
-        "center": true
+        "center": true,
+        "visible": false
       },
       {
         "label": "quick",

@@ -43,7 +43,7 @@ $cfgDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'LancadorD
 New-Item -ItemType Directory -Force $cfgDir | Out-Null
 @{
   roots    = @($fx)
-  settings = @{ terminal = 'powershell' }
+  settings = @{ terminal = 'powershell'; startWithWindows = $true }
   profiles = @(@{ id = 't1'; name = 'Perfil Teste'; items = @(
         @{ project = $segundo; command = 'npm run dev' },
         @{ project = (Join-Path $fx 'outro'); command = '' }
@@ -59,6 +59,11 @@ if ($app.HasExited) { throw "O app fechou sozinho (código $($app.ExitCode))" }
 $app.Refresh()
 "Memória do processo principal: {0:N0} MB" -f ($app.WorkingSet64 / 1MB)
 Shot '1-janela-principal'
+
+# Iniciar com o Windows: o app grava a entrada em HKCU\...\Run com --minimized
+$run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$auto = $run.PSObject.Properties | Where-Object { "$($_.Value)" -like '*lancador-projetos.exe*' } | Select-Object -First 1
+"Início com o Windows: $($auto.Name) = $($auto.Value)"
 
 # Atalho global Ctrl+Alt+Espaço
 Down 0x11; Down 0x12; Press 0x20; Up 0x12; Up 0x11
@@ -99,7 +104,16 @@ $sh = New-Object -ComObject WScript.Shell
 Start-Sleep -Seconds 5
 Shot '6-rodando-com-porta'
 
+# Fechar a janela deixa o app na bandeja
+[void]$app.CloseMainWindow()
+Start-Sleep -Seconds 2
+$app.Refresh()
+$naBandeja = -not $app.HasExited
+"Continua rodando na bandeja depois de fechar a janela: $naBandeja"
+Shot '7-janela-fechada'
+
 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+if ($auto) { Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $auto.Name -ErrorAction SilentlyContinue }
 Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Path $marker)) { throw 'O terminal não rodou "npm run dev" (marker.txt não apareceu).' }
@@ -110,4 +124,6 @@ if ($cfg.recents[0].command -ne 'npm run dev') { throw 'Recentes não registrou 
 if (-not (Test-Path $marker2)) { throw 'O perfil não abriu o terminal do projeto "segundo".' }
 if ((Get-Content $marker2 -Raw) -ne $segundo) { throw 'O perfil rodou na pasta errada.' }
 if (-not $porta) { throw 'O servidor aberto pelo perfil não respondeu na porta 4567.' }
-'OK: atalho global, busca rápida, scripts do package.json, terminal na pasta e perfis funcionando.'
+if (-not $auto -or "$($auto.Value)" -notlike '*--minimized*') { throw 'Não registrou o início com o Windows.' }
+if (-not $naBandeja) { throw 'Fechar a janela encerrou o app em vez de ir para a bandeja.' }
+'OK: atalho global, busca rápida, scripts do package.json, terminal na pasta e perfis, início com o Windows e bandeja funcionando.'

@@ -137,6 +137,21 @@ export async function pickFolder(title: string): Promise<string | null> {
   return typeof r === 'string' ? r : null;
 }
 
+const jsonFilter = [{ name: 'Configuração (JSON)', extensions: ['json'] }];
+
+export async function pickSaveJson(defaultPath: string): Promise<string | null> {
+  if (!inTauri) return window.prompt('Salvar em', defaultPath) || null;
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  return (await save({ defaultPath, filters: jsonFilter })) ?? null;
+}
+
+export async function pickOpenJson(): Promise<string | null> {
+  if (!inTauri) return window.prompt('Arquivo') || null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({ multiple: false, directory: false, filters: jsonFilter });
+  return typeof r === 'string' ? r : null;
+}
+
 export async function openUrl(url: string) {
   if (!inTauri) {
     window.open(url, '_blank');
