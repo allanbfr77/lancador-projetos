@@ -49,7 +49,8 @@
   ]);
   const entry = $derived(results[sel]);
   const current = $derived(entry?.kind === 'project' ? entry.p : undefined);
-  const items = $derived(current ? [...current.scripts.map((s) => ({ name: s.name, cmd: s.command })), ...(metaOf(current.path).commands ?? []).map((c) => ({ name: c.name, cmd: c.cmd }))] : []);
+  type Item = { name: string; cmd: string; source?: string; dir?: string };
+  const items = $derived<Item[]>(current ? [...current.scripts.map((s) => ({ name: s.name, cmd: s.command, source: s.source, dir: s.dir })), ...(metaOf(current.path).commands ?? []).map((c) => ({ name: c.name, cmd: c.cmd }))] : []);
 
   $effect(() => {
     query;
@@ -66,9 +67,11 @@
     await invoke('hide_quick');
   }
 
-  async function run(p: Project | undefined, cmd?: string, name?: string) {
+  async function run(p: Project | undefined, item?: Item) {
     if (!p) return;
-    const r = await call('launch', { path: p.path, command: cmd ?? null, name: name ?? null });
+    const r = item?.source === 'browser'
+      ? await call('open_file', { path: item.cmd })
+      : await call('launch', { path: p.path, command: item?.cmd ?? null, name: item?.name ?? null, dir: item?.dir ?? null });
     if (r !== undefined) hide();
   }
 
@@ -116,7 +119,7 @@
             if (r !== undefined) hide();
           });
         } else if (scriptSel >= 0) {
-          run(current, items[scriptSel].cmd, items[scriptSel].name);
+          run(current, items[scriptSel]);
         } else run(current);
         break;
     }
@@ -149,7 +152,7 @@
         {#if i === sel && items.length}
           <div class="scripts">
             {#each items.slice(0, 6) as s, j}
-              <button class="s" class:on={scriptSel === j} title={s.cmd} onclick={(ev) => { ev.stopPropagation(); run(p, s.cmd, s.name); }}>{s.name}</button>
+              <button class="s" class:on={scriptSel === j} title={s.cmd} onclick={(ev) => { ev.stopPropagation(); run(p, s); }}>{s.name}</button>
             {/each}
             {#if items.length > 6 && scriptSel >= 6}<span class="s on">{items[scriptSel].name}</span>{/if}
           </div>

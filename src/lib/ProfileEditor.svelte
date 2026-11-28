@@ -12,10 +12,18 @@
 
   const projects = $derived(app.projects.filter((p) => p.exists || items.some((i) => keyOf(i.project) === keyOf(p.path))));
 
+  /** Projetos e suas subpastas (ex.: Lyra / controller) para escolher no perfil. */
+  const targets = $derived(projects.flatMap((p) => [
+    { path: p.path, label: p.name },
+    ...(p.parts ?? []).map((x) => ({ path: x.path, label: `${p.name} / ${x.name}` })),
+  ]));
+
   function commandsOf(path: string) {
-    const p = app.projects.find((x) => keyOf(x.path) === keyOf(path));
-    if (!p) return [];
-    return [...p.scripts.map((s) => s.command), ...(metaOf(p.path).commands ?? []).map((c) => c.cmd)];
+    const k = keyOf(path);
+    const p = app.projects.find((x) => keyOf(x.path) === k);
+    if (p) return [...p.scripts.filter((s) => !s.dir && s.source !== 'browser').map((s) => s.command), ...(metaOf(p.path).commands ?? []).map((c) => c.cmd)];
+    const parent = app.projects.find((x) => x.parts?.some((y) => keyOf(y.path) === k));
+    return parent ? parent.scripts.filter((s) => s.dir && keyOf(s.dir) === k).map((s) => s.command) : [];
   }
 
   function pickProject(i: number, path: string) {
@@ -38,12 +46,12 @@
 <button class="scrim" aria-label="Fechar" onclick={onclose}></button>
 <div class="dialog" role="dialog" aria-label="Perfil">
   <header>
-    <h2>{profile ? 'Editar perfil' : 'Novo perfil'}</h2>
+    <h2>{profile?.id ? 'Editar perfil' : 'Novo perfil'}</h2>
     <button class="icon-btn" title="Fechar" onclick={onclose}><Icon name="x" /></button>
   </header>
   <label>
     <span>Nome</span>
-    <input class="field" bind:value={name} placeholder="Ex.: Site completo" {@attach (el) => { if (!profile) el.focus(); }} />
+    <input class="field" bind:value={name} placeholder="Ex.: Site completo" {@attach (el) => { if (!profile?.id) el.focus(); }} />
   </label>
 
   <div class="items">
@@ -55,7 +63,7 @@
       <div class="item">
         <select class="field" value={it.project} onchange={(e) => pickProject(i, e.currentTarget.value)}>
           <option value="" disabled>Projeto…</option>
-          {#each projects as p}<option value={p.path}>{p.name}</option>{/each}
+          {#each targets as t}<option value={t.path}>{t.label}</option>{/each}
         </select>
         <input class="field mono" bind:value={it.command} list={`cmds-${i}`} placeholder="comando (vazio = só terminal)" />
         <datalist id={`cmds-${i}`}>
@@ -68,7 +76,7 @@
   </div>
 
   <footer>
-    {#if profile}
+    {#if profile?.id}
       <button class="btn small ghost danger" onclick={async () => { await call('delete_profile', { id: profile.id }); onclose(); }}><Icon name="trash" size={13} /> Excluir</button>
     {/if}
     <span class="spacer"></span>

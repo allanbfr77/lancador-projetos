@@ -4,7 +4,7 @@
   import ProjectCard from './lib/ProjectCard.svelte';
   import Settings from './lib/Settings.svelte';
   import ProfileEditor from './lib/ProfileEditor.svelte';
-  import { app, call, hotkeyLabel, keyOf, launch, metaOf, recheckRunning, runningOf, search, start, toast } from './lib/store.svelte';
+  import { app, call, findTarget, hotkeyLabel, keyOf, launch, metaOf, recheckRunning, runningOf, search, start, toast } from './lib/store.svelte';
   import { openUrl, type Profile, type Project } from './lib/api';
   import { pickFolder } from './lib/api';
 
@@ -25,10 +25,10 @@
   let confirmTimer: ReturnType<typeof setTimeout>;
 
   function nameOf(path: string) {
-    return app.projects.find((p) => keyOf(p.path) === keyOf(path))?.name ?? path.split(/[\\/]/).pop();
+    return findTarget(path)?.label ?? path.split(/[\\/]/).pop();
   }
   function profileMissing(pr: Profile) {
-    return pr.items.filter((i) => !app.projects.find((p) => keyOf(p.path) === keyOf(i.project))?.exists).length;
+    return pr.items.filter((i) => !findTarget(i.project)?.project.exists).length;
   }
   async function openProfile(pr: Profile) {
     await call('launch_profile', { id: pr.id });
@@ -189,7 +189,7 @@
           <div class="recents">
             {#each recents as { r, p } (r.path)}
               <div class="recent">
-                <button class="recent-main" title={r.command ? `Rodar de novo: ${r.command}` : 'Abrir terminal'} onclick={() => launch(p, r.command ?? undefined)}>
+                <button class="recent-main" title={r.command ? `Rodar de novo: ${r.command}` : 'Abrir terminal'} onclick={() => launch(p, r.command ?? undefined, undefined, r.dir)}>
                   <Icon name={r.command ? 'play' : 'terminal'} size={12} />
                   <span class="r-name">{p.name}</span>
                   {#if r.command}<span class="r-cmd mono">{r.command}</span>{/if}

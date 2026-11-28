@@ -9,6 +9,13 @@ export interface Script {
   name: string;
   command: string;
   source: string;
+  /** Subpasta onde roda (projeto com partes). */
+  dir?: string;
+}
+
+export interface Part {
+  name: string;
+  path: string;
 }
 
 export interface Project {
@@ -22,6 +29,7 @@ export interface Project {
   source: 'scan' | 'manual' | 'meta';
   needsInstall: boolean;
   hasGit: boolean;
+  parts: Part[];
 }
 
 export interface CustomCommand {
@@ -54,6 +62,7 @@ export interface Recent {
   path: string;
   at: number;
   command?: string;
+  dir?: string;
 }
 
 export interface Settings {

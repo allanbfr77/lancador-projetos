@@ -146,13 +146,30 @@ export function metaOf(path: string): ProjectMeta {
   return {};
 }
 
-export function launch(p: Project, command?: string, name?: string) {
+export function launch(p: Project, command?: string, name?: string, dir?: string) {
   if (!p.exists) {
     notify(`A pasta de ${p.name} não foi encontrada.`, 'error');
     return;
   }
   recheckRunning();
-  return call('launch', { path: p.path, command: command ?? null, name: name ?? null });
+  return call('launch', { path: p.path, command: command ?? null, name: name ?? null, dir: dir ?? null });
+}
+
+/** Roda um script: abre no navegador (site estático) ou no terminal. */
+export function runScript(p: Project, s: { name: string; command: string; source?: string; dir?: string }) {
+  if (s.source === 'browser') return call('open_file', { path: s.command });
+  return launch(p, s.command, s.name, s.dir);
+}
+
+/** Projeto e subpasta para um caminho salvo em perfil (aceita subpastas como Lyra\\server). */
+export function findTarget(path: string): { project: Project; label: string; part?: string } | undefined {
+  const k = keyOf(path);
+  for (const p of app.projects) {
+    if (keyOf(p.path) === k) return { project: p, label: p.name };
+    const part = p.parts?.find((x) => keyOf(x.path) === k);
+    if (part) return { project: p, label: `${p.name} / ${part.name}`, part: part.path };
+  }
+  return undefined;
 }
 
 /** Busca aproximada: nome primeiro, depois pasta e caminho. */

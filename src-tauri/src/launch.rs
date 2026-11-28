@@ -130,6 +130,11 @@ pub fn open_explorer(dir: &Path) -> Result<(), String> {
     imp::open_explorer(dir)
 }
 
+/// Arquivo no programa padrão do Windows (explorer.exe resolve a associação).
+pub fn open_file(file: &Path) -> Result<(), String> {
+    imp::open_explorer(file)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;

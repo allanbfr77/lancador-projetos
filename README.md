@@ -17,6 +17,10 @@ administrador.
   `pyproject.toml`, `go.mod`, `deno.json`, `.csproj` ou `.git` aparece sozinho. Pastas avulsas: botão `+`.
 - Clique num script para abrir o terminal na pasta já rodando o comando. **Terminal** abre só o terminal.
   O gerenciador (npm, bun, pnpm, yarn) é detectado pelo lockfile.
+- Projeto dividido em subpastas (ex.: `Lyra\controller` e `Lyra\server`): os scripts de cada uma aparecem como
+  `controller · start`, `server · start` e rodam na subpasta certa. No menu `⋯` do cartão, **Criar perfil com
+  controller + server** monta um perfil que abre as duas de uma vez.
+- Site estático (só `index.html`): botão **abrir index.html** no navegador.
 - **Busca rápida:** `Ctrl + Alt + Espaço` de qualquer lugar. `Enter` abre o terminal, `Tab` escolhe um script,
   `Ctrl + Enter` abre no editor, `Esc` fecha. Perfis também aparecem na busca.
 - Em cada cartão: estrela (favorito), branch do git e aviso de alterações não commitadas, editor, Explorer,

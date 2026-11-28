@@ -12,8 +12,20 @@ pub struct Script {
     pub name: String,
     /// Comando completo para o terminal.
     pub command: String,
-    /// Origem: "npm", "cargo", "deno", "python", "go", "dotnet", "docker", "supabase".
+    /// Origem: "npm", "cargo", "deno", "python", "go", "dotnet", "docker", "supabase"
+    /// ou "browser" (abre um arquivo no navegador; `command` é o caminho do arquivo).
     pub source: String,
+    /// Subpasta onde roda (projetos com partes, ex.: `controller` e `server`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+}
+
+/// Subpasta com projeto próprio (ex.: frontend, backend).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    pub name: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -32,6 +44,8 @@ pub struct Project {
     /// node_modules ausente num projeto Node.
     pub needs_install: bool,
     pub has_git: bool,
+    /// Subpastas com scripts próprios.
+    pub parts: Vec<Part>,
 }
 
 const SKIP_DIRS: &[&str] = &[
@@ -118,17 +132,28 @@ pub fn detect(path: &Path) -> Project {
         source: "scan".into(),
         needs_install: false,
         has_git: path.join(".git").exists(),
+        parts: vec![],
     };
     if !p.exists {
         return p;
     }
-    detect_node(path, &mut p);
-    detect_deno(path, &mut p);
-    detect_rust(path, &mut p);
-    detect_python(path, &mut p);
-    detect_go(path, &mut p);
-    detect_dotnet(path, &mut p);
-    detect_extras(path, &mut p);
+    detect_all(path, &mut p);
+    // Nada na raiz: procura projetos nas subpastas (ex.: Lyra\controller e Lyra\server).
+    if p.scripts.iter().all(|s| s.name == "install") {
+        detect_parts(path, &mut p);
+    }
+    // Site estático: abrir o index.html no navegador.
+    if p.scripts.is_empty() {
+        if let Some(f) = ["index.html", "public/index.html", "src/index.html"].iter().map(|f| path.join(f)).find(|f| f.is_file()) {
+            p.kinds.push("web".into());
+            p.scripts.push(Script {
+                name: "abrir index.html".into(),
+                command: clean_path(&f.display().to_string()),
+                source: "browser".into(),
+                dir: None,
+            });
+        }
+    }
     if p.has_git {
         p.kinds.push("git".into());
     }
@@ -136,7 +161,70 @@ pub fn detect(path: &Path) -> Project {
 }
 
 fn script(name: &str, command: String, source: &str) -> Script {
-    Script { name: name.into(), command, source: source.into() }
+    Script { name: name.into(), command, source: source.into(), dir: None }
+}
+
+fn detect_all(path: &Path, p: &mut Project) {
+    detect_node(path, p);
+    detect_deno(path, p);
+    detect_rust(path, p);
+    detect_python(path, p);
+    detect_go(path, p);
+    detect_dotnet(path, p);
+    detect_extras(path, p);
+}
+
+const MAX_PARTS: usize = 8;
+
+fn detect_parts(root: &Path, p: &mut Project) {
+    let Ok(rd) = fs::read_dir(root) else { return };
+    let mut subs: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| e.path())
+        .filter(|d| {
+            let n = d.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+            !n.starts_with('.') && !SKIP_DIRS.contains(&n.as_str())
+        })
+        .collect();
+    subs.sort();
+    for sub in subs {
+        if p.parts.len() >= MAX_PARTS {
+            break;
+        }
+        let name = sub.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let mut tmp = Project {
+            path: String::new(),
+            name: String::new(),
+            folder: String::new(),
+            kinds: vec![],
+            package_manager: None,
+            scripts: vec![],
+            exists: true,
+            source: String::new(),
+            needs_install: false,
+            has_git: false,
+            parts: vec![],
+        };
+        detect_all(&sub, &mut tmp);
+        if tmp.scripts.is_empty() {
+            continue;
+        }
+        let dir = clean_path(&sub.display().to_string());
+        for s in tmp.scripts {
+            p.scripts.push(Script { name: format!("{name} · {}", s.name), command: s.command, source: s.source, dir: Some(dir.clone()) });
+        }
+        for k in tmp.kinds {
+            if !p.kinds.contains(&k) {
+                p.kinds.push(k);
+            }
+        }
+        if p.package_manager.is_none() {
+            p.package_manager = tmp.package_manager;
+        }
+        p.needs_install |= tmp.needs_install;
+        p.parts.push(Part { name, path: dir });
+    }
 }
 
 fn detect_node(dir: &Path, p: &mut Project) {
@@ -516,6 +604,32 @@ mod tests {
         c.manual.clear();
         c.hidden.push(web.clone());
         assert!(!collect(&c).iter().any(|p| same_path(&p.path, &web)));
+    }
+
+    #[test]
+    fn parts_and_static_sites() {
+        let d = tempfile::tempdir().unwrap();
+        let lyra = d.path().join("Lyra");
+        for (sub, script) in [("controller", "start"), ("server", "start")] {
+            create_dir_all(lyra.join(sub)).unwrap();
+            write(lyra.join(sub).join("package.json"), format!(r#"{{"scripts":{{"{script}":"node ."}}}}"#)).unwrap();
+        }
+        create_dir_all(lyra.join(".git")).unwrap();
+        create_dir_all(lyra.join("docs")).unwrap();
+        let p = detect(&lyra);
+        assert_eq!(p.parts.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["controller", "server"]);
+        let names: Vec<&str> = p.scripts.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["controller · start", "server · start"]);
+        assert_eq!(p.scripts[0].command, "npm start");
+        assert!(p.scripts[1].dir.as_deref().unwrap().ends_with("server"));
+
+        let site = d.path().join("site");
+        create_dir_all(site.join(".git")).unwrap();
+        write(site.join("index.html"), "<html>").unwrap();
+        let s = detect(&site);
+        assert_eq!(s.scripts.len(), 1);
+        assert_eq!(s.scripts[0].source, "browser");
+        assert!(s.scripts[0].command.ends_with("index.html"));
     }
 
     #[test]

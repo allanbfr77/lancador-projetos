@@ -13,6 +13,7 @@ const proj = (name: string, folder: string, kinds: string[], pm: string | null, 
   source: 'scan',
   needsInstall: false,
   hasGit: kinds.includes('git'),
+  parts: [],
   ...extra,
 });
 
@@ -24,7 +25,7 @@ export function createMock(emit: (ev: string, p?: unknown) => void) {
     manual: ['D:\\antigo\\painel'],
     hidden: [],
     projects: {
-      [`${P}\\lyra`]: { favorite: true, notes: 'Porta 5173. Lembrar de subir o .env.' },
+      [`${P}\\Lyra`]: { favorite: true, notes: 'Porta 5173. Lembrar de subir o .env.' },
       [`${P}\\site-invb`]: { favorite: true, group: 'Igreja', commands: [{ name: 'deploy', cmd: 'vercel --prod' }] },
       [`${P}\\bot-escala`]: { favorite: true, group: 'Igreja' },
     },
@@ -55,7 +56,15 @@ export function createMock(emit: (ev: string, p?: unknown) => void) {
   const projects: Project[] = [
     proj('api-invb', 'api-invb', ['node', 'git'], 'bun', [['dev:start', 'bun run dev:start'], ['build', 'bun run build'], ['test', 'bun run test']]),
     proj('bot-escala', 'bot-escala', ['node', 'git'], 'npm', [['start', 'npm start'], ['dev', 'npm run dev']], { needsInstall: true }),
-    proj('lyra', 'lyra', ['node', 'rust', 'git'], 'bun', [['dev', 'bun run dev'], ['tauri', 'bun run tauri'], ['build', 'bun run build'], ['cargo build', 'cargo build --release']]),
+    proj('Lyra', 'Lyra', ['node', 'git'], 'npm', [], {
+      parts: [{ name: 'controller', path: `${P}\\Lyra\\controller` }, { name: 'server', path: `${P}\\Lyra\\server` }],
+      scripts: [
+        { name: 'controller · start', command: 'npm start', source: 'npm', dir: `${P}\\Lyra\\controller` },
+        { name: 'server · start', command: 'npm start', source: 'npm', dir: `${P}\\Lyra\\server` },
+        { name: 'server · dev', command: 'npm run dev', source: 'npm', dir: `${P}\\Lyra\\server` },
+      ],
+    }),
+    proj('aula-ebi', 'aula-ebi', ['web', 'git'], null, [], { scripts: [{ name: 'abrir index.html', command: `${P}\\aula-ebi\\index.html`, source: 'browser' }] }),
     proj('minha-cli', 'minha-cli', ['rust', 'git'], null, [['cargo run', 'cargo run'], ['cargo build', 'cargo build --release'], ['cargo test', 'cargo test']]),
     { ...proj('painel', 'painel', [], null, []), path: 'D:\\antigo\\painel', exists: false, source: 'manual' },
     proj('site-invb', 'site-invb', ['node', 'git'], 'npm', [['dev', 'npm run dev'], ['build', 'npm run build'], ['preview', 'npm run preview'], ['lint', 'npm run lint']]),

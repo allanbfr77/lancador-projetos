@@ -109,6 +109,9 @@ pub struct Recent {
     pub at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// Subpasta onde o comando rodou.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -314,8 +317,12 @@ pub fn now_secs() -> u64 {
 }
 
 pub fn push_recent(c: &mut Config, path: &str, command: Option<String>) {
+    push_recent_in(c, path, command, None);
+}
+
+pub fn push_recent_in(c: &mut Config, path: &str, command: Option<String>, dir: Option<String>) {
     c.recents.retain(|r| !same_path(&r.path, path));
-    c.recents.insert(0, Recent { path: clean_path(path), at: now_secs(), command });
+    c.recents.insert(0, Recent { path: clean_path(path), at: now_secs(), command, dir });
     c.recents.truncate(MAX_RECENTS);
 }
 

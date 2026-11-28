@@ -210,31 +210,56 @@ async fn relink_project(app: AppHandle, old: String, new: String) -> Res<()> {
 }
 
 fn project_label(state: &AppState, path: &str) -> String {
-    lock(&state.projects)
-        .iter()
-        .find(|p| config::same_path(&p.path, path))
-        .map(|p| p.name.clone())
-        .unwrap_or_else(|| {
-            Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        })
+    let projects = lock(&state.projects);
+    if let Some(p) = projects.iter().find(|p| config::same_path(&p.path, path)) {
+        return p.name.clone();
+    }
+    // Subpasta de um projeto: "Lyra / server"
+    for p in projects.iter() {
+        if let Some(part) = p.parts.iter().find(|x| config::same_path(&x.path, path)) {
+            return format!("{} / {}", p.name, part.name);
+        }
+    }
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Abre o terminal na pasta; com `command`, já roda o comando.
 #[tauri::command]
-fn launch(app: AppHandle, state: State<AppState>, path: String, command: Option<String>, name: Option<String>) -> Res<Option<String>> {
+fn launch(
+    app: AppHandle,
+    state: State<AppState>,
+    path: String,
+    command: Option<String>,
+    name: Option<String>,
+    dir: Option<String>,
+) -> Res<Option<String>> {
     let settings = lock(&state.config).settings.clone();
     let label = project_label(&state, &path);
     let title = match name.as_deref().or(command.as_deref()) {
         Some(n) if !n.is_empty() => format!("{label} · {n}"),
         _ => label,
     };
-    let tab = launch::Tab { dir: PathBuf::from(&path), command: command.clone().filter(|c| !c.trim().is_empty()), title };
+    let dir = dir.filter(|d| !d.trim().is_empty());
+    let tab = launch::Tab {
+        dir: PathBuf::from(dir.as_deref().unwrap_or(&path)),
+        command: command.clone().filter(|c| !c.trim().is_empty()),
+        title,
+    };
     let warn = launch::open_tabs(&[tab], &settings, false)?;
     let _ = mutate(&app, &state, |c| {
-        config::push_recent(c, &path, command);
+        config::push_recent_in(c, &path, command, dir);
         Ok(())
     });
     Ok(warn)
+}
+
+/// Abre um arquivo no programa padrão (ex.: index.html no navegador).
+#[tauri::command]
+fn open_file(path: String) -> Res<()> {
+    if !Path::new(&path).is_file() {
+        return Err(format!("Arquivo não encontrado: {path}"));
+    }
+    launch::open_file(Path::new(&path))
 }
 
 #[tauri::command]
@@ -669,6 +694,7 @@ pub fn run() {
             launch,
             open_editor,
             open_explorer,
+            open_file,
             save_settings,
             git_info,
             update_meta,

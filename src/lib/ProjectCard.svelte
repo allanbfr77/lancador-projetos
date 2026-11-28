@@ -2,7 +2,9 @@
   import type { Project } from './api';
   import Icon from './Icon.svelte';
   import ProjectEditor from './ProjectEditor.svelte';
-  import { call, gitOf, launch, localUrl, metaOf, recheckRunning, runningOf, saveMeta } from './store.svelte';
+  import ProfileEditor from './ProfileEditor.svelte';
+  import type { Profile } from './api';
+  import { call, gitOf, launch, localUrl, metaOf, recheckRunning, runScript, runningOf, saveMeta } from './store.svelte';
   import { openUrl, pickFolder } from './api';
 
   let { project: p }: { project: Project } = $props();
@@ -12,6 +14,21 @@
   let expanded = $state(false);
   let menu = $state(false);
   let editing = $state(false);
+  let draft = $state<Profile | null>(null);
+
+  /** Perfil pronto com o script principal de cada subpasta (ex.: controller + server). */
+  function profileFromParts() {
+    menu = false;
+    draft = {
+      id: '',
+      name: p.name,
+      items: p.parts.map((part) => {
+        const own = p.scripts.filter((s) => s.dir === part.path);
+        const main = own.find((s) => /· (dev|start)$/.test(s.name)) ?? own.find((s) => !s.name.endsWith('install')) ?? own[0];
+        return { project: part.path, command: main?.command ?? '' };
+      }),
+    };
+  }
   const git = $derived(gitOf(p.path));
   const run = $derived(runningOf(p.path));
   const url = $derived(localUrl(p.path));
@@ -60,6 +77,9 @@
         <button class="backdrop" aria-label="Fechar menu" onclick={() => (menu = false)}></button>
         <div class="menu">
           <button onclick={() => { menu = false; editing = true; }}><Icon name="edit" size={14} /> Editar nome, grupo, notas e comandos</button>
+          {#if p.parts?.length > 1}
+            <button onclick={profileFromParts}><Icon name="layers" size={14} /> Criar perfil com {p.parts.map((x) => x.name).join(' + ')}</button>
+          {/if}
           <button onclick={() => remove(false)}><Icon name="x" size={14} /> Tirar da lista</button>
           <button onclick={() => remove(true)}><Icon name="trash" size={14} /> Tirar e apagar dados salvos</button>
         </div>
@@ -106,7 +126,7 @@
     {#if p.scripts.length || meta.commands?.length}
       <div class="scripts">
         {#each shown as s (s.name + s.command)}
-          <button class="script" class:primary={s.name === primary} title={s.command} onclick={() => launch(p, s.command, s.name)}>
+          <button class="script" class:primary={s.name === primary} title={s.command} onclick={() => runScript(p, s)}>
             <Icon name="play" size={10} />{s.name}
           </button>
         {/each}
@@ -138,6 +158,9 @@
 
 {#if editing}
   <ProjectEditor project={p} onclose={() => (editing = false)} />
+{/if}
+{#if draft}
+  <ProfileEditor profile={draft} onclose={() => (draft = null)} />
 {/if}
 
 <style>
