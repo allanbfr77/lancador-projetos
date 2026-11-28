@@ -3,7 +3,8 @@
   import Icon from './lib/Icon.svelte';
   import ProjectCard from './lib/ProjectCard.svelte';
   import Settings from './lib/Settings.svelte';
-  import { app, call, hotkeyLabel, launch, search, start, toast } from './lib/store.svelte';
+  import { app, call, hotkeyLabel, keyOf, launch, metaOf, search, start, toast } from './lib/store.svelte';
+  import type { Project } from './lib/api';
   import { pickFolder } from './lib/api';
 
   let query = $state('');
@@ -12,10 +13,26 @@
   let searchEl: HTMLInputElement;
 
   onMount(() => {
-    start();
+    start({ git: true });
   });
 
   const results = $derived(search(app.projects, query));
+  const favorites = $derived(app.projects.filter((p) => metaOf(p.path).favorite));
+  const recents = $derived.by(() => {
+    const byKey = new Map(app.projects.map((p) => [keyOf(p.path), p]));
+    return (app.config?.recents ?? [])
+      .map((r) => ({ r, p: byKey.get(keyOf(r.path)) }))
+      .filter((x): x is { r: typeof x.r; p: Project } => !!x.p && x.p.exists)
+      .slice(0, 8);
+  });
+  /** Grupos na ordem salva; favoritos ficam só na seção de favoritos. */
+  const grouped = $derived.by(() => {
+    const rest = app.projects.filter((p) => !metaOf(p.path).favorite);
+    const groups = (app.config?.groups ?? []).map((g) => ({ name: g, items: rest.filter((p) => metaOf(p.path).group === g) })).filter((g) => g.items.length);
+    const known = new Set(groups.map((g) => g.name));
+    const others = rest.filter((p) => !metaOf(p.path).group || !known.has(metaOf(p.path).group!));
+    return { groups, others };
+  });
   const empty = $derived(app.loaded && !app.config?.roots.length && !app.projects.length);
 
   async function rescan() {
@@ -84,22 +101,67 @@
           <button class="btn" onclick={addProject}><Icon name="plus" size={15} /> Adicionar um projeto</button>
         </div>
       </div>
-    {:else if app.loaded}
+    {:else if app.loaded && query}
       <section>
-        <div class="section-head">
-          <h2>{query ? 'Resultados' : 'Projetos'}</h2>
-          <span class="count">{results.length}</span>
-        </div>
+        <div class="section-head"><h2>Resultados</h2><span class="count">{results.length}</span></div>
         {#if results.length}
           <div class="grid">
-            {#each results as p (p.path)}
-              <ProjectCard project={p} />
-            {/each}
+            {#each results as p (p.path)}<ProjectCard project={p} />{/each}
           </div>
         {:else}
-          <p class="muted">Nenhum projeto encontrado{query ? ` para “${query}”` : ''}.</p>
+          <p class="muted">Nenhum projeto encontrado para “{query}”.</p>
         {/if}
       </section>
+    {:else if app.loaded}
+      {#if favorites.length}
+        <section>
+          <div class="section-head"><h2>Favoritos</h2><span class="count">{favorites.length}</span></div>
+          <div class="grid">
+            {#each favorites as p (p.path)}<ProjectCard project={p} />{/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if recents.length}
+        <section>
+          <div class="section-head">
+            <h2>Recentes</h2>
+            <button class="link" onclick={() => call('clear_recents')}>limpar</button>
+          </div>
+          <div class="recents">
+            {#each recents as { r, p } (r.path)}
+              <div class="recent">
+                <button class="recent-main" title={r.command ? `Rodar de novo: ${r.command}` : 'Abrir terminal'} onclick={() => launch(p, r.command ?? undefined)}>
+                  <Icon name={r.command ? 'play' : 'terminal'} size={12} />
+                  <span class="r-name">{p.name}</span>
+                  {#if r.command}<span class="r-cmd mono">{r.command}</span>{/if}
+                </button>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#each grouped.groups as g (g.name)}
+        <section>
+          <div class="section-head"><h2>{g.name}</h2><span class="count">{g.items.length}</span></div>
+          <div class="grid">
+            {#each g.items as p (p.path)}<ProjectCard project={p} />{/each}
+          </div>
+        </section>
+      {/each}
+
+      {#if grouped.others.length}
+        <section>
+          <div class="section-head">
+            <h2>{favorites.length || grouped.groups.length ? 'Outros projetos' : 'Projetos'}</h2>
+            <span class="count">{grouped.others.length}</span>
+          </div>
+          <div class="grid">
+            {#each grouped.others as p (p.path)}<ProjectCard project={p} />{/each}
+          </div>
+        </section>
+      {/if}
     {/if}
   </main>
 </div>
@@ -222,6 +284,48 @@
   .count {
     font-size: 11.5px;
     color: var(--faint);
+  }
+  .link {
+    font-size: 11.5px;
+    color: var(--faint);
+    margin-left: auto;
+  }
+  .link:hover {
+    color: var(--text);
+  }
+  .recents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .recent-main {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--line-soft);
+    max-width: 340px;
+  }
+  .recent-main:hover {
+    border-color: var(--accent-line);
+  }
+  .recent-main :global(svg) {
+    color: var(--accent);
+    flex: none;
+  }
+  .r-name {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .r-cmd {
+    font-size: 11.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .grid {
     display: grid;

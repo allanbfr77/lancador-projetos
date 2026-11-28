@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Project } from './api';
   import Icon from './Icon.svelte';
-  import { call, launch, metaOf } from './store.svelte';
-  import { pickFolder } from './api';
+  import ProjectEditor from './ProjectEditor.svelte';
+  import { call, gitOf, launch, metaOf, saveMeta } from './store.svelte';
+  import { openUrl, pickFolder } from './api';
 
   let { project: p }: { project: Project } = $props();
 
@@ -10,6 +11,8 @@
   const LIMIT = 6;
   let expanded = $state(false);
   let menu = $state(false);
+  let editing = $state(false);
+  const git = $derived(gitOf(p.path));
 
   const meta = $derived(metaOf(p.path));
   const primary = $derived(p.scripts.find((s) => PRIMARY.includes(s.name))?.name);
@@ -44,10 +47,12 @@
       {#each kinds as k}{#if !(k === 'node' && p.packageManager)}<span class="chip">{kindLabel[k]}</span>{/if}{/each}
     </div>
     <div class="menu-wrap">
+      <button class="icon-btn" class:on={meta.favorite} title={meta.favorite ? 'Tirar dos favoritos' : 'Favoritar'} onclick={() => saveMeta(p.path, { favorite: !meta.favorite })}><Icon name="star" size={15} fill={meta.favorite} /></button>
       <button class="icon-btn" title="Mais opções" onclick={() => (menu = !menu)}><Icon name="more" /></button>
       {#if menu}
         <button class="backdrop" aria-label="Fechar menu" onclick={() => (menu = false)}></button>
         <div class="menu">
+          <button onclick={() => { menu = false; editing = true; }}><Icon name="edit" size={14} /> Editar nome, grupo, notas e comandos</button>
           <button onclick={() => remove(false)}><Icon name="x" size={14} /> Tirar da lista</button>
           <button onclick={() => remove(true)}><Icon name="trash" size={14} /> Tirar e apagar dados salvos</button>
         </div>
@@ -55,6 +60,17 @@
     </div>
   </header>
   <div class="path mono" title={p.path}><bdi>{p.path}</bdi></div>
+  {#if p.exists && (git?.branch || meta.group)}
+    <div class="row meta-row">
+      {#if git?.branch}
+        <span class="chip" title="Branch atual"><Icon name="branch" size={12} />{git.branch}</span>
+        {#if git.changes}
+          <span class="chip warn" title="Alterações não commitadas">● {git.changes} {git.changes === 1 ? 'alteração' : 'alterações'}</span>
+        {/if}
+      {/if}
+      {#if meta.group}<span class="chip accent">{meta.group}</span>{/if}
+    </div>
+  {/if}
 
   {#if !p.exists}
     <div class="alert">
@@ -93,9 +109,17 @@
       <button class="btn small" title="Abrir terminal na pasta" onclick={() => launch(p)}><Icon name="terminal" size={14} /> Terminal</button>
       <button class="icon-btn" title="Abrir no editor" onclick={() => call('open_editor', { path: p.path })}><Icon name="code" /></button>
       <button class="icon-btn" title="Abrir no Explorer" onclick={() => call('open_explorer', { path: p.path })}><Icon name="folder" /></button>
+      {#if git?.webUrl}
+        <button class="icon-btn" title={`Abrir repositório: ${git.webUrl}`} onclick={() => openUrl(git!.webUrl!)}><Icon name={git.webUrl.includes('github.com') ? 'github' : 'globe'} /></button>
+      {/if}
+      <button class="icon-btn edit" title="Editar notas e comandos" onclick={() => (editing = true)}><Icon name="note" /></button>
     </footer>
   {/if}
 </article>
+
+{#if editing}
+  <ProjectEditor project={p} onclose={() => (editing = false)} />
+{/if}
 
 <style>
   .card {
@@ -235,6 +259,13 @@
   .menu-wrap {
     position: relative;
     flex: none;
+    display: flex;
+  }
+  .meta-row {
+    margin-top: -2px;
+  }
+  footer .edit {
+    margin-left: auto;
   }
   .backdrop {
     position: fixed;

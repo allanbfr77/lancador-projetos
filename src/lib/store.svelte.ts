@@ -1,4 +1,4 @@
-import { invoke, listen, type Config, type Project, type ProjectMeta, type Snapshot } from './api';
+import { invoke, listen, type Config, type GitInfo, type Project, type ProjectMeta, type Snapshot } from './api';
 
 export const app = $state({
   loaded: false,
@@ -7,6 +7,7 @@ export const app = $state({
   configPath: '',
   warning: null as string | null,
   platform: 'windows' as 'windows' | 'other',
+  git: {} as Record<string, GitInfo>,
 });
 
 export const toast = $state({ text: '', kind: 'info' as 'info' | 'error', id: 0 });
@@ -31,11 +32,53 @@ export async function refresh() {
 }
 
 let started = false;
-export async function start() {
+let gitEnabled = false;
+let lastPaths = '';
+export async function start(opts: { git?: boolean } = {}) {
   if (started) return;
   started = true;
-  await listen('state-changed', () => refresh());
+  gitEnabled = !!opts.git;
+  await listen('state-changed', async () => {
+    await refresh();
+    // Lista de projetos mudou (varredura, pasta nova): relê o git.
+    const paths = app.projects.map((p) => p.path).join('|');
+    if (gitEnabled && paths !== lastPaths) loadGit();
+  });
   await refresh();
+  if (opts.git) {
+    loadGit();
+    // Atualiza branch e alterações quando a janela volta ao foco e a cada 20 s.
+    window.addEventListener('focus', () => loadGit());
+    setInterval(() => document.hasFocus() && loadGit(), 20000);
+  }
+}
+
+let gitBusy = false;
+export async function loadGit() {
+  if (gitBusy) return;
+  gitBusy = true;
+  try {
+    lastPaths = app.projects.map((p) => p.path).join('|');
+    const paths = app.projects.filter((p) => p.exists && p.hasGit).map((p) => p.path);
+    if (!paths.length) return;
+    const list = await invoke<GitInfo[]>('git_info', { paths });
+    const next: Record<string, GitInfo> = {};
+    for (const g of list) next[keyOf(g.path)] = g;
+    app.git = next;
+  } catch {
+    /* git indisponível: só não mostra */
+  } finally {
+    gitBusy = false;
+  }
+}
+
+export function gitOf(path: string): GitInfo | undefined {
+  return app.git[keyOf(path)];
+}
+
+export async function saveMeta(path: string, patch: Partial<ProjectMeta>) {
+  const meta = { ...metaOf(path), ...patch };
+  await call('update_meta', { path, meta });
 }
 
 /** Chama o backend mostrando o erro, se houver. Retorna false quando falhou. */

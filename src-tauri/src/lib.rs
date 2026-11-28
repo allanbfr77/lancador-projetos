@@ -1,8 +1,9 @@
 mod config;
+mod git;
 mod launch;
 mod projects;
 
-use config::{Config, Settings};
+use config::{Config, ProjectMeta, Settings};
 use projects::Project;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -248,6 +249,76 @@ fn open_explorer(path: String) -> Res<()> {
 }
 
 #[tauri::command]
+async fn git_info(paths: Vec<String>) -> Res<Vec<git::GitInfo>> {
+    tauri::async_runtime::spawn_blocking(move || git::info_many(paths))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Grava os dados de um projeto (favorito, grupo, notas, comandos, nome).
+#[tauri::command]
+fn update_meta(app: AppHandle, state: State<AppState>, path: String, meta: ProjectMeta) -> Res<()> {
+    let rename = meta.name.is_some();
+    mutate(&app, &state, |c| {
+        let key = config::find_meta_key(c, &path).unwrap_or_else(|| config::clean_path(&path));
+        let mut meta = meta;
+        meta.name = meta.name.filter(|n| !n.trim().is_empty());
+        meta.group = meta.group.map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
+        meta.commands.retain(|c| !c.cmd.trim().is_empty());
+        for cmd in meta.commands.iter_mut() {
+            if cmd.name.trim().is_empty() {
+                cmd.name = cmd.cmd.chars().take(24).collect();
+            }
+        }
+        if let Some(g) = &meta.group {
+            if !c.groups.contains(g) {
+                c.groups.push(g.clone());
+            }
+        }
+        if meta.is_empty() {
+            c.projects.remove(&key);
+        } else {
+            c.projects.insert(key, meta);
+        }
+        Ok(())
+    })?;
+    if rename {
+        rescan_inner(&state);
+        notify(&app);
+    }
+    Ok(())
+}
+
+/// Ordem dos grupos; grupos removidos saem dos projetos.
+#[tauri::command]
+fn set_groups(app: AppHandle, state: State<AppState>, groups: Vec<String>, rename: Option<(String, String)>) -> Res<()> {
+    mutate(&app, &state, |c| {
+        if let Some((old, new)) = &rename {
+            for m in c.projects.values_mut() {
+                if m.group.as_deref() == Some(old.as_str()) {
+                    m.group = Some(new.clone()).filter(|g| !g.trim().is_empty());
+                }
+            }
+        }
+        for m in c.projects.values_mut() {
+            if m.group.as_ref().is_some_and(|g| !groups.contains(g)) {
+                m.group = None;
+            }
+        }
+        c.groups = groups;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn clear_recents(app: AppHandle, state: State<AppState>) -> Res<()> {
+    mutate(&app, &state, |c| {
+        c.recents.clear();
+        Ok(())
+    })
+}
+
+#[tauri::command]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Res<()> {
     let old = lock(&state.config).settings.clone();
     if old.hotkey != settings.hotkey {
@@ -397,6 +468,10 @@ pub fn run() {
             open_editor,
             open_explorer,
             save_settings,
+            git_info,
+            update_meta,
+            set_groups,
+            clear_recents,
             show_main,
             hide_quick,
         ])

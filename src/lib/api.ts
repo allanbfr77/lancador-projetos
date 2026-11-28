@@ -80,6 +80,14 @@ export interface Config {
   settings: Settings;
 }
 
+export interface GitInfo {
+  path: string;
+  branch: string | null;
+  changes: number | null;
+  remoteUrl: string | null;
+  webUrl: string | null;
+}
+
 export interface Snapshot {
   config: Config;
   projects: Project[];

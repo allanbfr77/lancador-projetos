@@ -118,7 +118,7 @@
     {#each results as p, i (p.path)}
       <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmousemove={() => { if (sel !== i) { sel = i; scriptSel = -1; } }} onclick={() => run(p)} onkeydown={() => {}}>
         <div class="info">
-          <div class="name">{p.name}{#if metaOf(p.path).favorite}<span class="star"><Icon name="star" size={11} /></span>{/if}</div>
+          <div class="name">{p.name}{#if metaOf(p.path).favorite}<span class="star"><Icon name="star" size={11} fill /></span>{/if}</div>
           <div class="path mono">{p.path}</div>
         </div>
         {#if i === sel && items.length}

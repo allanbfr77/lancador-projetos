@@ -98,6 +98,23 @@ export function createMock(emit: (ev: string, p?: unknown) => void) {
         changed();
         return null;
       }
+      case 'git_info':
+        return (args.paths as string[]).map((path, i) => ({
+          path,
+          branch: i % 3 === 1 ? 'feature/escala' : 'main',
+          changes: i % 2 ? 3 : 0,
+          remoteUrl: 'git@github.com:voce/' + path.split('\\').pop() + '.git',
+          webUrl: 'https://github.com/voce/' + path.split('\\').pop(),
+        }));
+      case 'update_meta':
+        config.projects[args.path] = args.meta;
+        if (args.meta.group && !config.groups.includes(args.meta.group)) config.groups.push(args.meta.group);
+        changed();
+        return null;
+      case 'clear_recents':
+        config.recents = [];
+        changed();
+        return null;
       default:
         changed();
         return null;
