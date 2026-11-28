@@ -138,10 +138,8 @@ pub fn detect(path: &Path) -> Project {
         return p;
     }
     detect_all(path, &mut p);
-    // Nada na raiz: procura projetos nas subpastas (ex.: Lyra\controller e Lyra\server).
-    if p.scripts.iter().all(|s| s.name == "install") {
-        detect_parts(path, &mut p);
-    }
+    // Subpastas com projeto próprio (ex.: Lyra\controller e Lyra\server).
+    detect_parts(path, &mut p);
     // Site estático: abrir o index.html no navegador.
     if p.scripts.is_empty() {
         if let Some(f) = ["index.html", "public/index.html", "src/index.html"].iter().map(|f| path.join(f)).find(|f| f.is_file()) {
@@ -175,6 +173,10 @@ fn detect_all(path: &Path, p: &mut Project) {
 }
 
 const MAX_PARTS: usize = 8;
+/// Subpastas que fazem parte do projeto principal, não são partes independentes.
+const PART_SKIP: &[&str] = &[
+    "src-tauri", "src", "test", "tests", "docs", "examples", "example", "e2e", "fixtures", "scripts", "public", "assets",
+];
 
 fn detect_parts(root: &Path, p: &mut Project) {
     let Ok(rd) = fs::read_dir(root) else { return };
@@ -184,7 +186,7 @@ fn detect_parts(root: &Path, p: &mut Project) {
         .map(|e| e.path())
         .filter(|d| {
             let n = d.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-            !n.starts_with('.') && !SKIP_DIRS.contains(&n.as_str())
+            !n.starts_with('.') && !SKIP_DIRS.contains(&n.as_str()) && !PART_SKIP.contains(&n.as_str())
         })
         .collect();
     subs.sort();
@@ -616,12 +618,16 @@ mod tests {
         }
         create_dir_all(lyra.join(".git")).unwrap();
         create_dir_all(lyra.join("docs")).unwrap();
+        // A raiz também tem scripts: as subpastas aparecem mesmo assim.
+        write(lyra.join("package.json"), r#"{"scripts":{"dev":"vite"}}"#).unwrap();
+        create_dir_all(lyra.join("src-tauri")).unwrap();
+        write(lyra.join("src-tauri").join("Cargo.toml"), "[package]\nname=\"x\"").unwrap();
         let p = detect(&lyra);
         assert_eq!(p.parts.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["controller", "server"]);
         let names: Vec<&str> = p.scripts.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, vec!["controller · start", "server · start"]);
-        assert_eq!(p.scripts[0].command, "npm start");
-        assert!(p.scripts[1].dir.as_deref().unwrap().ends_with("server"));
+        assert_eq!(names, vec!["dev", "controller · start", "server · start"]);
+        assert_eq!(p.scripts[1].command, "npm start");
+        assert!(p.scripts[2].dir.as_deref().unwrap().ends_with("server"));
 
         let site = d.path().join("site");
         create_dir_all(site.join(".git")).unwrap();

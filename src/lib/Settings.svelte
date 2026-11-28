@@ -53,8 +53,8 @@
     ['cmd', 'CMD'],
   ];
   const editors: Array<[Editor, string]> = [
-    ['cursor', 'Cursor'],
     ['code', 'VS Code'],
+    ['cursor', 'Cursor'],
   ];
 </script>
 

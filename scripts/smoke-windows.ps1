@@ -72,8 +72,8 @@ $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $auto = $run.PSObject.Properties | Where-Object { "$($_.Value)" -like '*lancador-projetos.exe*' } | Select-Object -First 1
 "Início com o Windows: $($auto.Name) = $($auto.Value)"
 
-# Atalho global Ctrl+Alt+Espaço
-Down 0x11; Down 0x12; Press 0x20; Up 0x12; Up 0x11
+# Atalho global Ctrl+Alt+P
+Down 0x11; Down 0x12; Press 0x50; Up 0x12; Up 0x11
 Start-Sleep -Milliseconds 1500
 Shot '2-busca-rapida'
 TypeText 'alvo'
@@ -93,7 +93,7 @@ $cfg = Get-Content (Join-Path $cfgDir 'config.json') -Raw | ConvertFrom-Json
 "Recentes: " + ($cfg.recents | ForEach-Object { "$($_.path) -> $($_.command)" }) -join '; '
 
 # Perfil pela busca rápida: abre os dois terminais; o "segundo" sobe um servidor na porta 4567
-Down 0x11; Down 0x12; Press 0x20; Up 0x12; Up 0x11
+Down 0x11; Down 0x12; Press 0x50; Up 0x12; Up 0x11
 Start-Sleep -Milliseconds 1200
 TypeText 'perfil'
 Start-Sleep -Milliseconds 400

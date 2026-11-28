@@ -5,11 +5,22 @@ Programa para Windows 11 que lista seus projetos e abre o terminal já dentro da
 
 Feito com Tauri 2 (Rust) + Svelte. Usa o WebView2 do Windows: executável pequeno e pouco uso de memória.
 
-## Instalar
+## Gerar o programa no seu PC
 
-Baixe o instalador `Lançador de projetos_x.y.z_x64-setup.exe` gerado pelo GitHub Actions
-(aba Actions → "Windows" → artefato `instalador-windows`) e execute. Não precisa de
-administrador.
+No PowerShell, dentro da pasta do projeto:
+
+```powershell
+npm run gerar
+```
+
+Ao terminar, ficam na raiz do projeto:
+- `LancadorDeProjetos.exe`: abre direto, sem instalar;
+- `Lançador de projetos_x.y.z_x64-setup.exe`: instalador (atalho no menu Iniciar).
+
+Precisa de Node e Rust (com as "C++ build tools" do Visual Studio). A primeira vez leva alguns minutos; as
+seguintes, bem menos. Se o lançador estiver aberto, feche pela bandeja (Sair) antes de gerar.
+
+O instalador também sai pronto no GitHub Actions (artefato `instalador-windows`).
 
 ## Usar
 
@@ -21,7 +32,7 @@ administrador.
   `controller · start`, `server · start` e rodam na subpasta certa. No menu `⋯` do cartão, **Criar perfil com
   controller + server** monta um perfil que abre as duas de uma vez.
 - Site estático (só `index.html`): botão **abrir index.html** no navegador.
-- **Busca rápida:** `Ctrl + Alt + Espaço` de qualquer lugar. `Enter` abre o terminal, `Tab` escolhe um script,
+- **Busca rápida:** `Ctrl + Alt + P` de qualquer lugar. `Enter` abre o terminal, `Tab` escolhe um script,
   `Ctrl + Enter` abre no editor, `Esc` fecha. Perfis também aparecem na busca.
 - Em cada cartão: estrela (favorito), branch do git e aviso de alterações não commitadas, editor, Explorer,
   GitHub e o localhost quando está rodando. No ícone de notas: nome, grupo, notas, endereço local e

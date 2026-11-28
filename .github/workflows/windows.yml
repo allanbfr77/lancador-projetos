@@ -36,8 +36,12 @@ jobs:
       - name: Testes (inclui abrir PowerShell e CMD de verdade)
         run: cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture
 
-      - name: Gerar instalador
-        run: npx tauri build
+      - name: Gerar (npm run gerar, o mesmo comando usado no PC)
+        run: npm run gerar
+
+      - name: Conferir exe na raiz
+        shell: pwsh
+        run: if (-not (Test-Path LancadorDeProjetos.exe)) { throw 'npm run gerar não colocou o exe na raiz' } else { Get-Item LancadorDeProjetos.exe, *-setup.exe | Format-Table Name, Length }
 
       - name: Teste do app instalado (atalho global, busca e terminal)
         shell: pwsh

@@ -3,3 +3,6 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 smoke-out/
+/LancadorDeProjetos.exe
+/LancadorDeProjetos
+/*-setup.exe

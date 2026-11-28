@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 pub const CONFIG_VERSION: u32 = 1;
 pub const MAX_RECENTS: usize = 12;
+/// Ctrl+Alt+Espaço é usado pelo app do Claude no Windows.
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+P";
+pub const OLD_DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -137,8 +140,8 @@ pub enum Shell {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Editor {
-    #[default]
     Cursor,
+    #[default]
     Code,
 }
 
@@ -163,8 +166,8 @@ impl Default for Settings {
             terminal: Terminal::Wt,
             shell: Shell::Powershell,
             wt_reuse_window: true,
-            editor: Editor::Cursor,
-            hotkey: "Ctrl+Alt+Space".into(),
+            editor: Editor::Code,
+            hotkey: DEFAULT_HOTKEY.into(),
             start_with_windows: false,
             start_minimized: false,
             close_to_tray: true,
@@ -342,7 +345,7 @@ mod tests {
         save(&p, &c).unwrap();
         let back = load(&p).config;
         assert_eq!(back.projects.len(), 1);
-        assert_eq!(back.settings.hotkey, "Ctrl+Alt+Space");
+        assert_eq!(back.settings.hotkey, DEFAULT_HOTKEY);
     }
 
     #[test]
@@ -352,7 +355,7 @@ mod tests {
         fs::write(&p, r#"{"roots":["/a"],"settings":{"terminal":"cmd"}}"#).unwrap();
         let c = load(&p).config;
         assert_eq!(c.settings.terminal, Terminal::Cmd);
-        assert_eq!(c.settings.editor, Editor::Cursor);
+        assert_eq!(c.settings.editor, Editor::Code);
         assert_eq!(c.scan_depth, 3);
     }
 

@@ -46,8 +46,8 @@ export function createMock(emit: (ev: string, p?: unknown) => void) {
       terminal: 'wt',
       shell: 'powershell',
       wtReuseWindow: true,
-      editor: 'cursor',
-      hotkey: 'Ctrl+Alt+Space',
+      editor: 'code',
+      hotkey: 'Ctrl+Alt+P',
       startWithWindows: false,
       startMinimized: false,
       closeToTray: true,
@@ -56,9 +56,11 @@ export function createMock(emit: (ev: string, p?: unknown) => void) {
   const projects: Project[] = [
     proj('api-invb', 'api-invb', ['node', 'git'], 'bun', [['dev:start', 'bun run dev:start'], ['build', 'bun run build'], ['test', 'bun run test']]),
     proj('bot-escala', 'bot-escala', ['node', 'git'], 'npm', [['start', 'npm start'], ['dev', 'npm run dev']], { needsInstall: true }),
-    proj('Lyra', 'Lyra', ['node', 'git'], 'npm', [], {
+    proj('Lyra', 'Lyra', ['node', 'git'], 'npm', [['dev', 'npm run dev'], ['test', 'npm test']], {
       parts: [{ name: 'controller', path: `${P}\\Lyra\\controller` }, { name: 'server', path: `${P}\\Lyra\\server` }],
       scripts: [
+        { name: 'dev', command: 'npm run dev', source: 'npm' },
+        { name: 'test', command: 'npm test', source: 'npm' },
         { name: 'controller · start', command: 'npm start', source: 'npm', dir: `${P}\\Lyra\\controller` },
         { name: 'server · start', command: 'npm start', source: 'npm', dir: `${P}\\Lyra\\server` },
         { name: 'server · dev', command: 'npm run dev', source: 'npm', dir: `${P}\\Lyra\\server` },

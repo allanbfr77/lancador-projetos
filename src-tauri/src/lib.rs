@@ -588,7 +588,7 @@ fn center_on_cursor_monitor(app: &AppHandle, w: &WebviewWindow) {
 fn register_hotkey(app: &AppHandle, hotkey: &str) -> Res<()> {
     let sc: Shortcut = hotkey
         .parse()
-        .map_err(|_| format!("Atalho inválido: {hotkey}. Exemplo: Ctrl+Alt+Space"))?;
+        .map_err(|_| format!("Atalho inválido: {hotkey}. Exemplo: Ctrl+Alt+P"))?;
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
     gs.on_shortcut(sc, |app, _sc, ev| {
@@ -596,7 +596,9 @@ fn register_hotkey(app: &AppHandle, hotkey: &str) -> Res<()> {
             toggle_quick(app);
         }
     })
-    .map_err(|e| format!("Não foi possível usar o atalho {hotkey} (talvez outro programa já use): {e}"))
+    .map_err(|_| {
+        format!("O atalho {} já é usado por outro programa. Escolha outro em Configurações → Atalho da busca rápida.", hotkey.replace("Space", "Espaço"))
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -624,7 +626,16 @@ pub fn run() {
             let st = app.state::<AppState>();
             rescan_inner(&st);
             let hotkey = lock(&st.config).settings.hotkey.clone();
-            if let Err(e) = register_hotkey(&handle, &hotkey) {
+            let mut result = register_hotkey(&handle, &hotkey);
+            // O padrão antigo (Ctrl+Alt+Espaço) costuma estar ocupado: passa para o novo padrão.
+            if result.is_err() && hotkey == config::OLD_DEFAULT_HOTKEY && register_hotkey(&handle, config::DEFAULT_HOTKEY).is_ok() {
+                let _ = mutate(&handle, &st, |c| {
+                    c.settings.hotkey = config::DEFAULT_HOTKEY.into();
+                    Ok(())
+                });
+                result = Ok(());
+            }
+            if let Err(e) = result {
                 let mut w = lock(&st.warning);
                 *w = Some(match w.take() {
                     Some(prev) => format!("{prev}\n{e}"),

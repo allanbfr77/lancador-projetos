@@ -39,8 +39,22 @@
   }
 
   const meta = $derived(metaOf(p.path));
-  const primary = $derived(p.scripts.find((s) => PRIMARY.includes(s.name))?.name);
-  const shown = $derived(expanded ? p.scripts : p.scripts.slice(0, LIMIT));
+  const own = $derived(p.scripts.filter((s) => !s.dir));
+  const primary = $derived(own.find((s) => PRIMARY.includes(s.name))?.name);
+  const shown = $derived(expanded ? own : own.slice(0, LIMIT));
+  /** Scripts de cada subpasta, com o principal (start/dev) primeiro. */
+  const partGroups = $derived(
+    (p.parts ?? []).map((part) => {
+      const list = p.scripts
+        .filter((s) => s.dir === part.path)
+        .map((s) => ({ ...s, short: s.name.slice(part.name.length + 3) }));
+      const rank = (n: string) => (PRIMARY.includes(n) ? PRIMARY.indexOf(n) : 100);
+      list.sort((a, b) => rank(a.short) - rank(b.short));
+      return { part, list };
+    }),
+  );
+  let openParts = $state<Record<string, boolean>>({});
+  const PART_LIMIT = 3;
   const kindLabel: Record<string, string> = {
     node: 'Node',
     rust: 'Rust',
@@ -130,13 +144,26 @@
             <Icon name="play" size={10} />{s.name}
           </button>
         {/each}
-        {#if p.scripts.length > LIMIT}
-          <button class="script more" onclick={() => (expanded = !expanded)}>{expanded ? 'menos' : `+${p.scripts.length - LIMIT}`}</button>
+        {#if own.length > LIMIT}
+          <button class="script more" onclick={() => (expanded = !expanded)}>{expanded ? 'menos' : `+${own.length - LIMIT}`}</button>
         {/if}
         {#each meta.commands ?? [] as c}
           <button class="script custom" title={c.cmd} onclick={() => launch(p, c.cmd, c.name)}><Icon name="play" size={10} />{c.name}</button>
         {/each}
       </div>
+      {#each partGroups as g (g.part.path)}
+        <div class="part">
+          <span class="part-name" title={g.part.path}><Icon name="folder" size={11} />{g.part.name}</span>
+          {#each openParts[g.part.path] ? g.list : g.list.slice(0, PART_LIMIT) as s (s.name)}
+            <button class="script" class:primary={PRIMARY.includes(s.short)} title={`${s.command}  (em ${g.part.name})`} onclick={() => runScript(p, s)}>
+              <Icon name="play" size={10} />{s.short}
+            </button>
+          {/each}
+          {#if g.list.length > PART_LIMIT}
+            <button class="script more" onclick={() => (openParts[g.part.path] = !openParts[g.part.path])}>{openParts[g.part.path] ? 'menos' : `+${g.list.length - PART_LIMIT}`}</button>
+          {/if}
+        </div>
+      {/each}
     {:else}
       <div class="muted small">Nenhum script encontrado.</div>
     {/if}
@@ -279,6 +306,25 @@
   }
   .script.primary :global(svg) {
     color: var(--accent);
+  }
+  .part {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--line-soft);
+  }
+  .part-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 84px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .part-name :global(svg) {
+    color: var(--faint);
   }
   .script.custom {
     border-color: var(--line);
