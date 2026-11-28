@@ -378,10 +378,11 @@ mod tests {
         use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("aba um");
-        let b = dir.path().join("aba;dois");
-        std::fs::create_dir_all(&a).unwrap();
-        std::fs::create_dir_all(&b).unwrap();
         for shell in [Shell::Powershell, Shell::Cmd] {
+            // PowerShell aceita até ";" no nome da pasta; no CMD dentro do WT, nomes comuns.
+            let b = dir.path().join(if shell == Shell::Cmd { "aba dois" } else { "aba;dois" });
+            std::fs::create_dir_all(&a).unwrap();
+            std::fs::create_dir_all(&b).unwrap();
             let (ca, cb) = match shell {
                 Shell::Cmd => ("echo ok> wt-a.txt & exit", "echo ok> wt-b.txt & exit"),
                 _ => ("Set-Content wt-a.txt ok; exit", "Set-Content wt-b.txt ok; exit"),
