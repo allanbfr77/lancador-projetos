@@ -361,6 +361,6 @@ mod tests {
         push_recent(&mut c, "/b", None);
         push_recent(&mut c, "/a", Some("npm run dev".into()));
         assert_eq!(c.recents.len(), 2);
-        assert_eq!(c.recents[0].path, "/a");
+        assert!(same_path(&c.recents[0].path, "/a"));
     }
 }
