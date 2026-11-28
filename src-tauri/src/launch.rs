@@ -370,6 +370,40 @@ mod tests {
         }
     }
 
+    /// Windows Terminal: duas abas numa chamada só (como num perfil), com PowerShell e CMD.
+    #[cfg(windows)]
+    #[test]
+    fn real_windows_terminal_tabs() {
+        use crate::config::Settings;
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("aba um");
+        let b = dir.path().join("aba;dois");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        for shell in [Shell::Powershell, Shell::Cmd] {
+            let (ca, cb) = match shell {
+                Shell::Cmd => ("echo ok> wt-a.txt & exit", "echo ok> wt-b.txt & exit"),
+                _ => ("Set-Content wt-a.txt ok; exit", "Set-Content wt-b.txt ok; exit"),
+            };
+            let settings = Settings { terminal: Terminal::Wt, shell, ..Default::default() };
+            let tabs = [
+                Tab { dir: a.clone(), command: Some(ca.into()), title: "A".into() },
+                Tab { dir: b.clone(), command: Some(cb.into()), title: "B".into() },
+            ];
+            let warn = open_tabs(&tabs, &settings, true).unwrap();
+            println!("{shell:?}: aviso = {warn:?}");
+            for f in [a.join("wt-a.txt"), b.join("wt-b.txt")] {
+                let t = Instant::now();
+                while !f.exists() && t.elapsed() < Duration::from_secs(40) {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                assert!(f.exists(), "{shell:?}: a aba não rodou o comando ({})", f.display());
+                std::fs::remove_file(&f).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn missing_dir_is_an_error() {
         let tab = Tab { dir: PathBuf::from("/nao/existe/mesmo"), command: None, title: "x".into() };

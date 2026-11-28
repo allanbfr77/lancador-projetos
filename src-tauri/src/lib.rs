@@ -1,3 +1,4 @@
+mod autostart;
 mod config;
 mod git;
 mod launch;
@@ -261,8 +262,13 @@ async fn git_info(paths: Vec<String>) -> Res<Vec<git::GitInfo>> {
 
 /// Grava os dados de um projeto (favorito, grupo, notas, comandos, nome).
 #[tauri::command]
-fn update_meta(app: AppHandle, state: State<AppState>, path: String, meta: ProjectMeta) -> Res<()> {
-    let rename = meta.name.is_some();
+async fn update_meta(app: AppHandle, path: String, meta: ProjectMeta) -> Res<()> {
+    let state = app.state::<AppState>();
+    let old_name = {
+        let c = lock(&state.config);
+        config::find_meta_key(&c, &path).and_then(|k| c.projects.get(&k).and_then(|m| m.name.clone()))
+    };
+    let rename = meta.name.as_ref().filter(|n| !n.trim().is_empty()) != old_name.as_ref();
     mutate(&app, &state, |c| {
         let key = config::find_meta_key(c, &path).unwrap_or_else(|| config::clean_path(&path));
         let mut meta = meta;
@@ -287,8 +293,7 @@ fn update_meta(app: AppHandle, state: State<AppState>, path: String, meta: Proje
         Ok(())
     })?;
     if rename {
-        rescan_inner(&state);
-        notify(&app);
+        rescan(app.clone()).await?;
     }
     Ok(())
 }
@@ -448,15 +453,14 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         c.settings = settings;
         Ok(())
     })?;
-    tray::refresh(&app, true);
+    // Fora da thread principal: ler processos leva alguns milissegundos.
+    let a = app.clone();
+    std::thread::spawn(move || tray::refresh(&a, true));
     Ok(())
 }
 
-fn set_autostart(app: &AppHandle, on: bool) -> Res<()> {
-    use tauri_plugin_autostart::ManagerExt;
-    let al = app.autolaunch();
-    let r = if on { al.enable() } else { al.disable() };
-    r.map_err(|e| format!("Não foi possível alterar o início com o Windows: {e}"))
+fn set_autostart(_app: &AppHandle, on: bool) -> Res<()> {
+    autostart::set(on).map_err(|e| format!("Não foi possível alterar o início com o Windows: {e}"))
 }
 
 #[tauri::command]
@@ -589,10 +593,6 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--minimized"]),
-        ))
         .manage(state)
         .setup(|app| {
             let handle = app.handle().clone();
