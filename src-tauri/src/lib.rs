@@ -1,12 +1,13 @@
 mod autostart;
 mod config;
+mod ecosystem;
 mod git;
 mod launch;
 mod projects;
 mod running;
 mod tray;
 
-use config::{Config, Profile, ProjectMeta, Settings};
+use config::{Config, Link, Profile, ProjectMeta, Settings};
 use projects::Project;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,8 @@ pub struct AppState {
     quick_shown: Mutex<std::time::Instant>,
     probe: Mutex<running::Probe>,
     tray_sig: Mutex<String>,
+    /// Última análise do ecossistema e a lista de projetos que ela cobriu.
+    eco: Mutex<Option<(String, ecosystem::Analysis)>>,
 }
 
 #[derive(Serialize)]
@@ -165,6 +168,7 @@ async fn remove_project(app: AppHandle, path: String, forget: bool) -> Res<()> {
             for p in c.profiles.iter_mut() {
                 p.items.retain(|i| !config::same_path(&i.project, &path));
             }
+            c.links.retain(|l| !config::same_path(&l.from, &path) && !config::same_path(&l.to, &path));
         }
         Ok(())
     })
@@ -202,6 +206,14 @@ async fn relink_project(app: AppHandle, old: String, new: String) -> Res<()> {
                 if config::same_path(&i.project, &old) {
                     i.project = new.clone();
                 }
+            }
+        }
+        for l in c.links.iter_mut() {
+            if config::same_path(&l.from, &old) {
+                l.from = new.clone();
+            }
+            if config::same_path(&l.to, &old) {
+                l.to = new.clone();
             }
         }
         Ok(())
@@ -459,6 +471,80 @@ fn launch_profile_inner(app: &AppHandle, state: &AppState, id: &str) -> Res<Opti
     Ok(if msgs.is_empty() { None } else { Some(msgs.join("\n")) })
 }
 
+/// Analisa o ecossistema (manifestos, .env, código). Usa a última análise se a lista de projetos
+/// não mudou, a não ser que `force` seja verdadeiro.
+#[tauri::command]
+async fn ecosystem_analyze(app: AppHandle, force: bool) -> Res<ecosystem::Analysis> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let projects = lock(&state.projects).clone();
+        let sig: String = projects.iter().map(|p| format!("{}|{}|{}", p.path, p.exists, p.parts.len())).collect::<Vec<_>>().join(";");
+        if !force {
+            if let Some((s, a)) = lock(&state.eco).as_ref() {
+                if *s == sig {
+                    return a.clone();
+                }
+            }
+        }
+        let a = ecosystem::analyze(&projects);
+        *lock(&state.eco) = Some((sig, a.clone()));
+        a
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Confirma ou descarta uma conexão detectada (verdict vazio = volta a "não validada").
+#[tauri::command]
+fn review_link(app: AppHandle, state: State<AppState>, id: String, verdict: Option<String>) -> Res<()> {
+    mutate(&app, &state, |c| {
+        match verdict.as_deref() {
+            Some(v @ ("confirmed" | "rejected")) => {
+                c.link_reviews.insert(id, v.to_string());
+            }
+            None => {
+                c.link_reviews.remove(&id);
+            }
+            Some(other) => return Err(format!("Revisão inválida: {other}")),
+        }
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn save_link(app: AppHandle, state: State<AppState>, link: Link) -> Res<String> {
+    let mut link = link;
+    if link.from.trim().is_empty() || link.to.trim().is_empty() {
+        return Err("Escolha os dois projetos da conexão.".into());
+    }
+    if config::same_path(&link.from, &link.to) {
+        return Err("A conexão precisa ligar dois projetos diferentes.".into());
+    }
+    if link.id.is_empty() {
+        link.id = format!("l{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    }
+    if link.kind.trim().is_empty() {
+        link.kind = "outro".into();
+    }
+    let id = link.id.clone();
+    mutate(&app, &state, |c| {
+        match c.links.iter_mut().find(|l| l.id == link.id) {
+            Some(l) => *l = link,
+            None => c.links.push(link),
+        }
+        Ok(())
+    })?;
+    Ok(id)
+}
+
+#[tauri::command]
+fn delete_link(app: AppHandle, state: State<AppState>, id: String) -> Res<()> {
+    mutate(&app, &state, |c| {
+        c.links.retain(|l| l.id != id);
+        Ok(())
+    })
+}
+
 fn update_tray(app: &AppHandle, running: usize) {
     tray::update(app, running);
 }
@@ -613,6 +699,7 @@ pub fn run() {
         quick_shown: Mutex::new(std::time::Instant::now()),
         probe: Mutex::new(running::Probe::new()),
         tray_sig: Mutex::new(String::new()),
+        eco: Mutex::new(None),
     };
 
     tauri::Builder::default()
@@ -721,6 +808,10 @@ pub fn run() {
             open_config_folder,
             show_main,
             hide_quick,
+            ecosystem_analyze,
+            review_link,
+            save_link,
+            delete_link,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Lançador de projetos");

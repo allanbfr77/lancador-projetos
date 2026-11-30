@@ -32,6 +32,10 @@ pub struct Config {
     pub profiles: Vec<Profile>,
     pub recents: Vec<Recent>,
     pub settings: Settings,
+    /// Conexões criadas à mão no Ecossistema.
+    pub links: Vec<Link>,
+    /// Revisão das conexões detectadas: id da conexão → "confirmed" ou "rejected".
+    pub link_reviews: BTreeMap<String, String>,
 }
 
 impl Default for Config {
@@ -47,6 +51,8 @@ impl Default for Config {
             profiles: vec![],
             recents: vec![],
             settings: Settings::default(),
+            links: vec![],
+            link_reviews: BTreeMap::new(),
         }
     }
 }
@@ -105,6 +111,21 @@ pub struct ProfileItem {
     pub command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+}
+
+/// Conexão entre dois projetos informada pelo usuário (`from` usa/chama `to`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Link {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+    /// api, dados, dependencia, evento, outro
+    pub kind: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -263,6 +284,8 @@ pub fn normalize(c: &mut Config) {
         }
     }
     c.recents.truncate(MAX_RECENTS);
+    c.links.retain(|l| !l.from.trim().is_empty() && !l.to.trim().is_empty() && !same_path(&l.from, &l.to));
+    c.link_reviews.retain(|_, v| v == "confirmed" || v == "rejected");
     if c.settings.hotkey.trim().is_empty() {
         c.settings.hotkey = Settings::default().hotkey;
     }
@@ -360,6 +383,19 @@ mod tests {
         assert_eq!(c.settings.terminal, Terminal::Cmd);
         assert_eq!(c.settings.editor, Editor::Code);
         assert_eq!(c.scan_depth, 3);
+        assert!(c.links.is_empty() && c.link_reviews.is_empty());
+    }
+
+    #[test]
+    fn links_are_cleaned() {
+        let mut c = Config::default();
+        c.links.push(Link { id: "a".into(), from: "/x".into(), to: "/x/".into(), ..Default::default() });
+        c.links.push(Link { id: "b".into(), from: "/x".into(), to: "/y".into(), kind: "api".into(), ..Default::default() });
+        c.link_reviews.insert("e1".into(), "confirmed".into());
+        c.link_reviews.insert("e2".into(), "talvez".into());
+        normalize(&mut c);
+        assert_eq!(c.links.len(), 1);
+        assert_eq!(c.link_reviews.len(), 1);
     }
 
     #[test]

@@ -45,6 +45,29 @@ O instalador também sai pronto no GitHub Actions (artefato `instalador-windows`
   com o Windows nas configurações.
 - Pasta movida ou apagada aparece com aviso e o botão **Localizar pasta**, que mantém notas e comandos.
 
+## Ecossistema
+
+A aba **Ecossistema** (`Ctrl + 2`; `Ctrl + 1` volta ao Painel) mostra todos os projetos como uma rede viva: cada
+projeto é um nó, as subpastas (ex.: `Lyra\controller`) são satélites e os serviços usados (Supabase, OpenAI,
+Ollama, Discord…) aparecem como hexágonos.
+
+- **De onde vêm as conexões:** dependências declaradas (package.json, Cargo.toml, pyproject, go.mod), portas
+  (`localhost:3000` no código ou no .env apontando para o projeto que sobe na 3000), serviços externos, perfis,
+  partes do mesmo projeto e menções no README. Valores do .env não são guardados: só endereço e porta.
+- **Confiança:** linha contínua = confirmada (declarada em manifesto, criada ou validada por você); tracejada =
+  provável (porta ou endereço batem); pontilhada = hipótese (porta padrão, várias candidatas, menção no README).
+  Em cada conexão: **confirmar** ou **descartar**, com as evidências (arquivo e linha).
+- **Direção:** a seta vai de quem usa para quem é usado. Partículas correndo = os dois lados estão rodando agora.
+  Conexão vermelha = problema (ex.: o site está rodando e a API que ele chama não).
+- **Selecionar um projeto** destaca as conexões diretas e indiretas e mostra quantos projetos seriam afetados se
+  ele parar. Sem seleção, o painel lateral mostra pontos críticos, recursos compartilhados, dependências
+  circulares, conexões aguardando validação e projetos independentes.
+- Zoom com a roda do mouse, arrastar o fundo move o mapa, arrastar um nó fixa a posição (duplo clique solta),
+  `F` enquadra tudo. A busca do topo encontra projetos e serviços (`Enter` foca o primeiro). Filtros por tipo,
+  confiança, grupo, só o que está rodando e vizinhança de 1 ou 2 níveis.
+- **Nova conexão manual** registra relacionamentos que a análise não vê (ex.: um bot que chama uma API em produção).
+- A análise roda de novo sozinha a cada 90 s com a janela em uso, e na hora pelo botão de atualizar.
+
 ## Configuração
 
 Um único arquivo JSON: `%APPDATA%\LancadorDeProjetos\config.json`. Para levar a outro PC, use Exportar/Importar nas configurações (ou copie o arquivo). Se

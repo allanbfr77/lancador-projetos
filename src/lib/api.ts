@@ -77,6 +77,51 @@ export interface Settings {
   closeToTray: boolean;
 }
 
+/** Conexão criada à mão no Ecossistema (`from` usa/chama `to`). */
+export interface Link {
+  id: string;
+  from: string;
+  to: string;
+  kind: string;
+  label?: string;
+  note?: string;
+}
+
+export interface Evidence {
+  file: string;
+  line: number;
+  text: string;
+}
+
+export interface EcoUnit {
+  path: string;
+  parent?: string;
+  name: string;
+  packages: string[];
+  ports: { port: number; explicit: boolean; evidence: Evidence }[];
+  refs: { port: number; evidence: Evidence }[];
+  hosts: { host: string; label: string; category: string; evidence: Evidence[] }[];
+  files: number;
+  truncated: boolean;
+}
+
+export interface StaticEdge {
+  from: string;
+  to: string;
+  kind: 'dependency' | 'mention';
+  confidence: 'confirmed' | 'probable' | 'hypothesis';
+  label: string;
+  evidence: Evidence[];
+}
+
+export interface Analysis {
+  units: EcoUnit[];
+  edges: StaticEdge[];
+  at: number;
+  ms: number;
+  files: number;
+}
+
 export interface Config {
   version: number;
   roots: string[];
@@ -88,6 +133,8 @@ export interface Config {
   profiles: Profile[];
   recents: Recent[];
   settings: Settings;
+  links?: Link[];
+  linkReviews?: Record<string, 'confirmed' | 'rejected'>;
 }
 
 export interface GitInfo {

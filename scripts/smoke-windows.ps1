@@ -38,6 +38,9 @@ $alvo = Join-Path $fx 'alvo-teste'
 New-Item -ItemType Directory -Force $alvo, (Join-Path $fx 'outro\src') | Out-Null
 @{ name = 'alvo-teste'; scripts = [ordered]@{ dev = "node -e `"require('fs').writeFileSync('marker.txt', process.cwd())`""; build = 'echo build' } } |
   ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $alvo 'package.json')
+# Ecossistema: alvo-teste chama o servidor do "segundo" (porta 4567)
+New-Item -ItemType Directory -Force (Join-Path $alvo 'src') | Out-Null
+"export const API = 'http://localhost:4567/';" | Set-Content -Encoding utf8 (Join-Path $alvo 'src\api.js')
 "[package]`nname = `"outro`"`nversion = `"0.1.0`"" | Set-Content (Join-Path $fx 'outro\Cargo.toml')
 'fn main() {}' | Set-Content (Join-Path $fx 'outro\src\main.rs')
 $segundo = Join-Path $fx 'segundo'
@@ -112,6 +115,13 @@ $sh = New-Object -ComObject WScript.Shell
 [void]$sh.AppActivate($app.Id)
 Start-Sleep -Seconds 5
 Shot '6-rodando-com-porta'
+
+# Aba Ecossistema (Ctrl+2): alvo-teste → segundo pela porta 4567
+Down 0x11; Press 0x32; Up 0x11
+Start-Sleep -Seconds 5
+Shot '6b-ecossistema'
+Down 0x11; Press 0x31; Up 0x11
+Start-Sleep -Milliseconds 500
 
 # Fechar a janela deixa o app na bandeja
 [void]$app.CloseMainWindow()

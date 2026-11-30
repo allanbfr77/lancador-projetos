@@ -4,11 +4,30 @@
   import ProjectCard from './lib/ProjectCard.svelte';
   import Settings from './lib/Settings.svelte';
   import ProfileEditor from './lib/ProfileEditor.svelte';
+  import Ecosystem from './lib/eco/Ecosystem.svelte';
   import { app, call, findTarget, hotkeyLabel, keyOf, launch, metaOf, recheckRunning, runningOf, search, start, toast } from './lib/store.svelte';
   import { openUrl, type Profile, type Project } from './lib/api';
   import { pickFolder } from './lib/api';
 
   let query = $state('');
+  /** Aba ativa: o painel de sempre ou o mapa do ecossistema. */
+  const savedView = (() => {
+    try {
+      return localStorage.getItem('view') === 'eco' ? 'eco' : 'panel';
+    } catch {
+      return 'panel';
+    }
+  })();
+  let view = $state<'panel' | 'eco'>(savedView);
+  let ecoEl = $state<ReturnType<typeof Ecosystem>>();
+  function setView(v: 'panel' | 'eco') {
+    view = v;
+    try {
+      localStorage.setItem('view', v);
+    } catch {
+      /* sem armazenamento */
+    }
+  }
   let showSettings = $state(false);
   let scanning = $state(false);
   let searchEl: HTMLInputElement;
@@ -79,6 +98,11 @@
 
   function onKey(e: KeyboardEvent) {
     const typing = (e.target as HTMLElement).closest('input, textarea, select');
+    if (e.ctrlKey && (e.key === '1' || e.key === '2')) {
+      e.preventDefault();
+      setView(e.key === '1' ? 'panel' : 'eco');
+      return;
+    }
     if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) {
       e.preventDefault();
       searchEl?.focus();
@@ -86,7 +110,8 @@
     }
   }
   function onSearchKey(e: KeyboardEvent) {
-    if (e.key === 'Enter' && results[0]) launch(results[0]);
+    if (e.key === 'Enter' && view === 'eco') ecoEl?.searchEnter();
+    else if (e.key === 'Enter' && results[0]) launch(results[0]);
     if (e.key === 'Escape') query = '';
   }
 </script>
@@ -99,9 +124,13 @@
       <span class="logo"><Icon name="terminal" size={15} /></span>
       <span>Lançador</span>
     </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected={view === 'panel'} class:on={view === 'panel'} title="Painel (Ctrl+1)" onclick={() => setView('panel')}>Painel</button>
+      <button role="tab" aria-selected={view === 'eco'} class:on={view === 'eco'} title="Ecossistema: mapa das conexões entre projetos (Ctrl+2)" onclick={() => setView('eco')}>Ecossistema</button>
+    </div>
     <label class="search">
       <Icon name="search" size={15} />
-      <input bind:this={searchEl} bind:value={query} onkeydown={onSearchKey} placeholder="Buscar projeto…" spellcheck="false" />
+      <input bind:this={searchEl} bind:value={query} onkeydown={onSearchKey} placeholder={view === 'eco' ? 'Buscar no ecossistema…' : 'Buscar projeto…'} spellcheck="false" />
       {#if app.config}<kbd title="Atalho global: abre a busca rápida de qualquer lugar">{hotkeyLabel(app.config.settings.hotkey)}</kbd>{/if}
     </label>
     <div class="actions">
@@ -120,6 +149,9 @@
     </div>
   {/if}
 
+  {#if view === 'eco'}
+    <Ecosystem bind:this={ecoEl} {query} />
+  {:else}
   <main>
     {#if empty}
       <div class="empty">
@@ -223,6 +255,7 @@
       {/if}
     {/if}
   </main>
+  {/if}
 
   <footer class="status">
     {#if runningList.length}
@@ -279,6 +312,28 @@
     letter-spacing: 0.01em;
     min-width: 120px;
   }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--card);
+    border: 1px solid var(--line-soft);
+  }
+  .tabs button {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .tabs button:hover {
+    color: var(--text);
+  }
+  .tabs button.on {
+    color: var(--accent);
+    background: var(--accent-bg);
+  }
   .logo {
     display: grid;
     place-items: center;
@@ -305,6 +360,23 @@
   }
   .search:focus-within {
     border-color: var(--accent-line);
+  }
+  .search {
+    min-width: 0;
+  }
+  @media (max-width: 960px) {
+    .search kbd {
+      display: none;
+    }
+    .brand {
+      min-width: 0;
+    }
+    .brand > span:last-child {
+      display: none;
+    }
+    .actions {
+      min-width: 0;
+    }
   }
   .search input {
     flex: 1;

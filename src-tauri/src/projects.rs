@@ -48,7 +48,7 @@ pub struct Project {
     pub parts: Vec<Part>,
 }
 
-const SKIP_DIRS: &[&str] = &[
+pub(crate) const SKIP_DIRS: &[&str] = &[
     "node_modules", "target", "dist", "build", "out", "vendor", "coverage", "bin", "obj",
     "__pycache__", "venv", "env", "appdata", "$recycle.bin", "system volume information",
     "windows", "program files", "program files (x86)", "programdata",
